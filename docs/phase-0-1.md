@@ -24,3 +24,7 @@ Qwen LoRA training, Kev continue-train, d3 continue-train, T4 DeltaNet kernels, 
 The zero-shot probes are **study only** until one beats the TF-IDF OOF baseline (0.315) and is
 complementary to the other experts. Run `tools/d3_zeroshot_probe.py` and
 `tools/kev_adapter_probe.py` off-Kaggle first. Do not attach `d3-flash` or Drex on Kaggle.
+
+d3-mini zero-shot failed this gate on 2026-11-25: BA 0.064 (`label`) / 0.067 (`desc`) on all 2,699
+rows, with top-3/5/10 at chance. Slot 3 is empty until a continue-train run beats TF-IDF. Results:
+`docs/decision-models.md#probe-results-off-kaggle-2026-11-25`.

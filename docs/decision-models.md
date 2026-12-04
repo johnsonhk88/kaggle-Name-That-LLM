@@ -98,6 +98,34 @@ Reuse the Kev recipe, do not invent a new one:
 4. Fit one temperature on GroupKFold OOF.
 5. Soft labels may come from our Qwen LoRA or from `d3-flash` (Apache-2.0). **Not** from Drex.
 
+## Probe results (off-Kaggle, 2026-11-25)
+
+All 2,699 train rows, `d3-mini` BF16, RTX Pro 4500 32 GB, zero-shot (no training, so no leak).
+`desc` fits its criteria on the GroupKFold train split only.
+
+| Arm | BA | top-1 | top-3 | top-5 | top-10 | mean conf |
+|---|---|---|---|---|---|---|
+| `label` | 0.0637 | 0.064 | 0.167 | 0.270 | 0.534 | 0.146 |
+| `desc` | 0.0674 | 0.067 | 0.198 | 0.321 | 0.595 | 0.177 |
+| TF-IDF OOF | **0.315** | — | — | — | — | — |
+
+Chance for 18 classes: top-1 0.056, top-3 0.167, top-5 0.278, top-10 0.556.
+
+Reading:
+
+- Top-1 is 1.1–1.2× chance. **Top-3, top-5 and top-10 are at chance** (top-10 is slightly *below*
+  chance in the label arm). The probabilities carry no usable ranking signal, so blending or
+  stacking these logits would add noise, not an expert.
+- The `label` arm answers with 3 classes for 99% of rows (`claude-opus-5` 60%, `claude-opus-4-8`
+  28%, `claude-sonnet-5` 11%). It sees "assistant prose, Claude-ish" and nothing finer.
+- The `desc` arm spreads over 14 classes (top pick `claude-sonnet-5` 45%) but scores the same.
+  Telling it the class's own character n-grams does not create author discrimination.
+- **Slot 3 cannot be filled zero-shot.** Either continue-train (Track A below) or drop d3 from the
+  submit path. Do not attach `d3-mini` to the notebook on the strength of its 52.6 index.
+
+Raw artifacts: `outputs/d3_zeroshot_{label,desc}.json`,
+`outputs/d3_zeroshot_{label,desc}_preds.parquet` (18 probability columns per row).
+
 ## Probe commands
 
 ```bash

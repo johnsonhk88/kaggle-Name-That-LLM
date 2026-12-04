@@ -30,6 +30,7 @@ Kaggle settings: GPU T4 x2, Internet **off**, write `submission.parquet`.
 
 - No Qwen3-Reranker. No Drex. `docs/decision-models.md` explains why.
 - Kev and d3 are zero-shot out-of-domain here. Probe before believing the index.
+- Measured 2026-11-25: d3-mini zero-shot BA 0.064 (label) / 0.067 (desc) vs TF-IDF 0.315; top-3/5/10 are at chance. Slot 3 needs continue-training or it is dropped.
 - d3 runs on **one** device (the runtime refuses `device_map` across GPUs). Only `d3-mini` fits a T4.
 - Kev fused CUDA kernels and d3 fused linear-attention are not T4-safe; use the Turing fallback.
 - Do not merge the Kev adapter into the base in the submit path: `LoadOptions(merge=False)` keeps the base reusable.
