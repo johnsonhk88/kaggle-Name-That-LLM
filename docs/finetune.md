@@ -1,0 +1,375 @@
+# Fine-tuning Qwen3.5-9B for Name That LLM
+
+Five notebooks train the same recipe. They are **not** the scored submission. Do not edit
+`src/name-that-llm-submit.ipynb` from these runs.
+
+| Platform | Notebook | Typical GPU |
+|---|---|---|
+| Local | `src/local/name-that-llm-finetune.ipynb` | RTX PRO 4500 32 GB |
+| Colab | `src/colab/name-that-llm-finetune.ipynb` | A100 40 GB / L4 24 GB / T4 16 GB |
+| Kaggle | `src/kaggle/name-that-llm-prediction.ipynb` | T4 ×2, 16 GB each |
+| RunPod | `src/runpod/name-that-llm-finetune.ipynb` | rented A100 / L40S / RTX 6000 Ada |
+| Vast.ai | `src/vastai/name-that-llm-finetune.ipynb` | rented A100 / L40S / RTX 6000 Ada |
+
+The training core is the same in every notebook. Only the install cell, paths, and GPU defaults differ.
+
+---
+
+## 1. What the run does
+
+| | |
+|---|---|
+| Backbone | `Qwen/Qwen3.5-9B-Base`, frozen. Language model only, not Instruct. |
+| Loader | Unsloth `FastLanguageModel`, then standard PEFT LoRA on the text backbone. Hugging Face if Unsloth is missing. |
+| Adapter | LoRA r16, alpha 32, dropout 0.05, `task_type=FEATURE_EXTRACTION` |
+| Target modules | `q,k,v,o,gate,up,down,in_proj_qkv,in_proj_z,in_proj_a,in_proj_b,out_proj` |
+| Pooling | mean over all non-pad tokens |
+| Head | `StandardScaler(4096) -> Linear(4096, 18)`, initialized by a logistic-regression probe (`C=0.01`) |
+| Prompt | instruction + raw passage + `\n\nAuthor:` |
+| Length | `max_length=512`, right padding, `use_cache=False` |
+| Loss | cross-entropy, label smoothing 0.05 |
+| Optimizer | AdamW, LoRA lr 2e-5, head lr 1e-4, cosine, 5% warmup |
+| Schedule | probe first, then 2 LoRA epochs. Early stopping keeps the probe head and a zero adapter if LoRA does not improve. |
+| Validation | `GroupKFold(5)` on `prompt_id`. Fold 0 is the default. |
+| Metric | balanced accuracy. TF-IDF OOF reference is **0.315**. |
+
+There is no `generate()` call and no chat template. The head reads prefill hidden states and returns 18 logits.
+
+Mean pooling is required. A frozen-feature probe on fold 0 scored **0.341** with mean pooling and **0.228** with the final `Author:` token. Last-token training collapsed to one class.
+
+A measured Unsloth probe on the full fold-0 validation split scored **0.3426**. That is the frozen backbone, not a finished LoRA run. A 20-step smoke did not beat the probe, so early stopping kept the probe head. Do not treat the smoke zip as the model to submit.
+
+---
+
+## 2. What you should see at the end
+
+Local default directory (override with `NTL_OUT`):
+
+```
+outputs/finetune/qwen35-9b/
+  local-fold0/
+    adapter/adapter_config.json
+    adapter/adapter_model.safetensors    # ~173 MB, fp32 LoRA
+    head.pt
+    label_map.json
+    train_config.json
+    metrics.json
+    confusion_matrix.png
+    README.md
+  local-fold0.zip                        # sibling of the folder, ~38 MB
+  local-val_preds.parquet
+  local-summary.json
+  mlflow.db                              # only if MLflow imported
+```
+
+Other platforms use the same layout with `run_name` `colab`, `kaggle`, `runpod`, or `vastai`.
+
+`head.pt` is a dict, not a raw `state_dict`:
+
+| Field | Meaning |
+|---|---|
+| `state_dict.feat_mean`, `state_dict.feat_std` | StandardScaler buffers, shape `(4096,)` |
+| `state_dict["linear.weight"]`, `state_dict["linear.bias"]` | `(18, 4096)` and `(18,)` |
+| `pooling` | `"mean"` |
+| `scaling` | `"standard"` |
+| `temperature` | fitted on validation logits; not applied to the saved probabilities |
+| `labels` | the 18 official names, in order |
+| `prompt_prefix`, `prompt_suffix` | exact strings used in training |
+| `max_length` | 512 |
+| `base_model` | `Qwen/Qwen3.5-9B-Base` |
+| `probe_ba`, `val_ba`, `fold`, `seed` | provenance |
+
+`adapter_config.json` must say `base_model_name_or_path: Qwen/Qwen3.5-9B-Base`. The notebook rewrites that on save so a local snapshot path does not leak into the artifact.
+
+Unsloth also writes `unsloth_compiled_cache/` in the working directory. It is a kernel cache, it is gitignored, and deleting it is safe. Unsloth recreates it on the next import.
+
+---
+
+## 3. Smoke run versus full fold
+
+Do the smoke run once on a new machine. It checks that the model loads and the backward pass works. It does **not** produce a score to trust.
+
+| | Smoke | Full fold 0 |
+|---|---|---|
+| How | `SMOKE = True` in the config cell, or `NTL_SMOKE=1` before that cell | `SMOKE` left false |
+| Train rows | 64 | ~2,159 (80% of 2,699) |
+| Steps | 20, then stop | 2 epochs |
+| Val rows | full fold, 540 | full fold, 540 |
+| Feature extract | all 2,699 rows, about 2 minutes on 32 GB | same |
+
+On the local notebook these environment variables are read by the config cell. Set them in the shell **before** Jupyter starts, or assign them in that cell before `SMOKE = ...`.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `NTL_SMOKE` | `0` | `1` forces the 20-step smoke |
+| `NTL_OUT` | `outputs/finetune/qwen35-9b` | output directory |
+| `NTL_FOLDS` | `0` | comma-separated folds, for example `0,1,2,3,4` |
+| `NTL_EPOCHS` | `2` | LoRA epochs after the probe |
+| `NTL_UNSLOTH` | `1` | `0` forces the Hugging Face loader |
+| `NTL_RELOAD` | `1` on a full run, `0` on a smoke | `1` runs the in-process reload check |
+
+Colab, Kaggle, RunPod, and Vast.ai only read `NTL_SMOKE` (RunPod and Vast.ai also read `NTL_WORKSPACE`). On those notebooks, change `SMOKE`, `FT.folds`, or `FT.epochs` in the config cell. Kaggle is fold 0 only; five folds do not fit one T4 ×2 session.
+
+The in-process reload check compares eight saved probabilities with a freshly loaded adapter. It passes on the Hugging Face loader (`max_abs_diff=0` on the smoke bundle). Unsloth skips it: its frozen-weight cache keeps about 13 GB resident, and a second 9B load runs out of memory. Kaggle also skips it (`reload_check=False`) because a T4 ×2 session cannot spare a second load.
+
+---
+
+## 4. Local setup and run
+
+Target: one 32 GB Blackwell GPU, bf16, batch 2, gradient accumulation 4. Batch 4 does not fit.
+
+### 4.1 One-time environment
+
+From the repo root. Skip `uv venv` if `.venv-9b` already exists.
+
+```bash
+cd /path/to/kaggle-Name-That-LLM
+
+uv python install 3.12
+uv venv --python 3.12 .venv-9b
+uv pip install --python .venv-9b/bin/python 'torch>=2.7,<2.9' \
+    --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
+```
+
+Install the CUDA 12.8 torch wheel **before** the requirements file. Blackwell (`sm_120`) rejects older torch builds. The requirements file pins `torchao==0.13.0` because Unsloth 2026.12 otherwise pulls torchao 0.18, which needs torch ≥ 2.11.
+
+Confirm the kernel you will actually run:
+
+```bash
+.venv-9b/bin/python -c "import torch, transformers, peft; print(torch.__version__, torch.cuda.get_device_capability())"
+.venv-9b/bin/python -c "import unsloth; print('unsloth', unsloth.__version__)"
+```
+
+If the Unsloth import fails, the notebook still runs. It prints `Unsloth load failed` and uses Hugging Face. This machine's working Unsloth install is `.venv-unsloth` (torch 2.8 cu128, Unsloth 2026.12.3). `.venv-9b` has the Hugging Face stack and not Unsloth. Use whichever venv imports cleanly, and launch Jupyter from that venv so the notebook kernel matches it.
+
+`.venv` is only for the TF-IDF submit notebook. Do not install the 9B stack into it.
+
+### 4.2 Base model and data
+
+The local notebook sets `HF_HUB_OFFLINE=1`. It will not download the base model.
+
+```bash
+ls hf_cache/qwen3.5-9b-base/config.json
+ls hf_cache/qwen3.5-9b-base/model.safetensors-0000*-of-00004.safetensors
+ls dataset/name-that-llm/train.csv
+```
+
+You need `config.json`, `tokenizer.json`, and all four shards. A one-shard folder will fail in the preflight cell. Point the symlink at a complete snapshot:
+
+```bash
+ln -sfn /path/to/complete/Qwen3.5-9B hf_cache/qwen3.5-9b-base
+```
+
+On this machine that symlink already points at `Model-download/Qwen3.5-9B`.
+
+### 4.3 Smoke, then the real fold
+
+Free the GPU first. Another 9B process will OOM this one.
+
+```bash
+nvidia-smi
+source .venv-9b/bin/activate
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export HF_HUB_OFFLINE=1
+export TRANSFORMERS_OFFLINE=1
+export NTL_SMOKE=1
+jupyter lab src/local/name-that-llm-finetune.ipynb
+```
+
+Run All. The notebook finds the repo by walking up from the kernel's working directory until it sees `dataset/name-that-llm/train.csv`, so start Jupyter from the repo root.
+
+A good smoke prints, in order:
+
+1. `missing: []` and whether Unsloth imported.
+2. `auto_tune: ... bf16` with batch 2 and accum 4 on a 32 GB GPU.
+3. `train shape: (2699, 4)`.
+4. `truncated=0/2699` at `max_length=512`.
+5. `backward probe ok`.
+6. `fold 0 linear probe val_ba=` around **0.34**, above TF-IDF **0.315**.
+7. `smoke: stopping after 20 steps`.
+8. A zip under `outputs/finetune/qwen35-9b/`.
+9. On Unsloth, `skipping the in-process reload check`. On the Hugging Face loader with `NTL_RELOAD=1`, `RELOAD OK`.
+
+Then stop the kernel, unset the smoke flag, and run the real fold:
+
+```bash
+unset NTL_SMOKE
+export NTL_FOLDS=0
+export NTL_EPOCHS=2
+jupyter lab src/local/name-that-llm-finetune.ipynb
+```
+
+Or leave the environment alone and make sure the config cell still has `SMOKE = os.environ.get("NTL_SMOKE", "0") == "1"` with `NTL_SMOKE` unset.
+
+All five folds:
+
+```bash
+export NTL_FOLDS=0,1,2,3,4
+```
+
+That is several hours. Fold 0 is the draft artifact. The number to trust before wiring the submit notebook is the 5-fold OOF, not one smoke.
+
+### 4.4 Read the result
+
+Open `outputs/finetune/qwen35-9b/local-summary.json`.
+
+- `probe_ba` is the frozen linear probe. It should be near 0.34.
+- `val_ba` is the exported head. If `best_epoch` is 0, LoRA did not beat the probe and the zip is the probe head plus a zero adapter. That is a valid artifact, not a failed save.
+- Compare `val_ba` with `0.315`. A single fold is noisy.
+
+---
+
+## 5. Colab
+
+1. Upload `src/colab/name-that-llm-finetune.ipynb`.
+2. Runtime → Change runtime type → **A100** (preferred), L4, or T4.
+3. Put the competition files at `MyDrive/name-that-llm/dataset/name-that-llm/train.csv`, or copy `kaggle.json` to `~/.kaggle/kaggle.json` so the data cell can call `kagglehub.competition_download("name-that-llm")`.
+4. Run All. The install cell pins `transformers==5.17.0`, `peft==0.22.0`, Unsloth, and `torchao==0.13.0` when torch is older than 2.11. Restart the runtime if the install says so, then Run All again.
+5. The config cell mounts Drive and downloads `Qwen/Qwen3.5-9B-Base` (~19.3 GB) into `/content/hf_cache`. That cache dies with the runtime. Only the bundle is written to Drive: `MyDrive/name-that-llm/outputs/finetune/qwen35-9b/`.
+6. For a smoke, set `SMOKE = True` in the config cell (replace the `os.environ.get` line). Set it back before the full fold.
+7. Download `colab-fold0.zip`.
+
+A T4 auto-selects 4-bit QLoRA. Unsloth does not recommend 4-bit Qwen3.5. Prefer A100 or L4 for bf16. L4 24 GB uses bf16, batch 1, accumulation 8.
+
+`FT.folds` is hardcoded to `(0,)`. Edit that tuple for more folds. Colab disconnects do not keep the GPU weights; re-run from the top. The Drive bundle remains.
+
+---
+
+## 6. Kaggle training notebook
+
+This is `src/kaggle/name-that-llm-prediction.ipynb`. It is a training notebook. It is not `src/name-that-llm-submit.ipynb`.
+
+1. On the competition, Code → New Notebook → File → Upload Notebook → this file.
+2. Settings: **GPU T4 ×2**. Internet **off** unless the image is missing packages.
+3. Add Input → Models → your `Qwen3.5-9B-Base` import. The path cell tries `CFG.model2` first, then any `/kaggle/input` directory named `Qwen3.5-9B` that contains `config.json`. If your import uses another folder name, set `CFG.model2` to that path.
+4. Competition data is attached automatically. The notebook expects `/kaggle/input/competitions/name-that-llm/train.csv`.
+5. If the install cell says transformers, peft, or Unsloth is missing:
+   - attach a wheel Dataset and re-run that cell, or
+   - turn Internet **on** for this training notebook only and run the `pip install` line it prints.
+   - Restart the kernel after a wheel install, then Run All.
+6. Smoke: in the config cell, replace `SMOKE = os.environ.get(...)` with `SMOKE = True`. Run All. You want `backward probe ok` and a probe BA near 0.34.
+7. Set `SMOKE` back to the env line and Run All for fold 0.
+8. Download `kaggle-fold0.zip` from `/kaggle/working/finetune/qwen35-9b/`.
+
+With two T4s, `auto_tune` shards the model (`device_map="auto"`, fp16, batch 1, accumulation 8). If that backward fails, set `FT.force_4bit=True` and use one T4. Unsloth warns against 4-bit Qwen3.5; this is the fallback, not the preferred path.
+
+Kaggle training may use Internet. The scored submit notebook must stay Internet **off**. Do not mix the two settings, and do not copy this notebook over the submit notebook.
+
+---
+
+## 7. RunPod
+
+1. Pod: A100 80 GB, L40S 48 GB, or RTX 6000 Ada 48 GB. Template with PyTorch 2.8 and CUDA 12.8, plus JupyterLab.
+2. Attach a network volume at `/workspace`. A pod without that volume loses the bundle when it stops.
+3. Upload the repo and the data:
+
+```bash
+scp -P <port> -r dataset/name-that-llm root@<pod-host>:/workspace/kaggle-Name-That-LLM/dataset/
+```
+
+The notebook looks for `/workspace/kaggle-Name-That-LLM/dataset/name-that-llm/train.csv`, then the current directory, then `kagglehub` if `~/.kaggle/kaggle.json` is present.
+
+4. Open `src/runpod/name-that-llm-finetune.ipynb`. The first cell installs the same pins as Colab. Restart the kernel if imports fail, then Run All.
+5. Internet must be on for Unsloth and the 19.3 GB base download. `HF_HOME` is `/workspace/hf_cache`, so the download survives a kernel restart.
+6. The bundle is `/workspace/outputs/finetune/qwen35-9b/runpod-fold0.zip`.
+7. Download it (`runpodctl send <zip>` or JupyterLab), then stop the pod:
+
+```bash
+runpodctl stop pod <pod-id>
+```
+
+GPU billing continues until the pod stops. `auto_tune` picks bf16 on 22 GB and above. Below 22 GB it selects 4-bit and prints the Unsloth QLoRA warning.
+
+---
+
+## 8. Vast.ai
+
+1. Instance: A100 80 GB, L40S 48 GB, or RTX 6000 Ada 48 GB. Image with torch 2.8, CUDA 12.8, and JupyterLab.
+2. Host driver: ≥ 570 for Blackwell, ≥ 550 for Ada/Hopper. An older driver fails before the first forward.
+3. Attach a volume at `/workspace` with at least 30 GB free. The config cell prints `free disk` and warns under 30 GB.
+4. Upload the repo and `dataset/name-that-llm`, or add `~/.kaggle/kaggle.json`.
+5. Open `src/vastai/name-that-llm-finetune.ipynb` and Run All. Smoke the same way as Colab (`SMOKE = True` in the config cell) before the full fold.
+6. The bundle is `/workspace/outputs/finetune/qwen35-9b/vastai-fold0.zip`.
+7. Download with `scp` or `vastai copy`, then **stop or destroy** the instance.
+
+Vast.ai can preempt the instance. The notebook writes the bundle at the end of the fold, and it keeps the best head in memory until then. A preempt during epoch 2 loses that run. The volume keeps whatever zip was already written.
+
+---
+
+## 9. After any platform
+
+1. Open `metrics.json`. `probe_ba` should be near 0.34. `val_ba` must beat **0.315** before this artifact is a candidate.
+2. Check `label_map.json` is the 18 official names (`gpt-5.5`, never `gpt5.5`).
+3. Check `adapter/adapter_config.json` has `base_model_name_or_path` equal to `Qwen/Qwen3.5-9B-Base` and `r` equal to 16.
+4. Upload the **folder** (adapter + `head.pt` + json), not only the zip, as a public Kaggle Dataset when you are ready to attach it. Do not attach it to the submit notebook until a full fold or the 5-fold OOF is trusted.
+5. Keep the adapter unmerged. The submit path may still need the same base for the Kev adapter.
+
+The submit-side load, when that notebook is wired later, is:
+
+```python
+import torch
+from transformers import Qwen3_5ForConditionalGeneration
+from peft import PeftModel
+
+full = Qwen3_5ForConditionalGeneration.from_pretrained(
+    base_dir, dtype=torch.float16, device_map="auto"
+)
+text = full.model.language_model
+full.model.visual = None
+full.lm_head = None
+text = PeftModel.from_pretrained(text, adapter_dir)
+
+payload = torch.load(head_path, map_location="cpu", weights_only=True)
+# state_dict: feat_mean, feat_std, linear.weight, linear.bias
+# Mean-pool the last hidden state over non-pad tokens, then
+# (pooled - feat_mean) / feat_std, then the linear layer.
+# Use payload["prompt_prefix"] and payload["prompt_suffix"]; do not retype them.
+```
+
+---
+
+## 10. Checklist
+
+- [ ] The notebook kernel is the venv you installed (`torch 2.8+cu128` locally).
+- [ ] Base snapshot has four shards, or the platform is allowed to download it.
+- [ ] `train.csv` loads as 2,699 rows, 18 labels, 150 prompts.
+- [ ] Smoke prints `backward probe ok` and a probe BA near 0.34.
+- [ ] Full fold writes `*-fold0.zip` with `adapter/`, `head.pt`, `label_map.json`, `metrics.json`, and `README.md`.
+- [ ] Hugging Face reload prints `RELOAD OK` when you ask for it. Unsloth skipping that check is expected.
+- [ ] No `generate()` and no chat template in the notebook.
+- [ ] Submit notebook is still unchanged.
+
+---
+
+## 11. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `torch ... has no sm_120` | Install torch 2.8 from the cu128 index into the kernel you are running. Restart the kernel. |
+| Unsloth / torchao import error | `pip install torchao==0.13.0` when torch is older than 2.11, then restart. Or leave Unsloth missing and use the Hugging Face fallback. |
+| `Unsloth load failed` then a normal run | Expected fallback. The adapter is still standard PEFT. |
+| Missing shards or tokenizer | `hf_cache/qwen3.5-9b-base` must be a complete snapshot, not one shard. Local mode will not download it. |
+| `train.csv` not found | Run from the repo root, or upload `dataset/name-that-llm`. On Colab/RunPod/Vast.ai, `kaggle.json` lets `kagglehub` download the competition files. |
+| CUDA OOM at batch 4 | On 32 GB use batch 2. `auto_tune` already does this. Do not override it upward. |
+| CUDA OOM on 16 GB | `auto_tune` selects 4-bit, batch 1. Unsloth advises against that for Qwen3.5. Prefer a 24 GB+ GPU. |
+| QLoRA fails in DeltaNet | Switch to bf16 on 24 GB or more. Do not force 4-bit if bf16 fits. |
+| Unsloth reload OOMs | Expected. The notebook skips that check when Unsloth is on. Reload in a fresh Hugging Face process, or set `NTL_UNSLOTH=0` on the local notebook. |
+| Kaggle sharded backward fails | Set `FT.force_4bit=True` and use one T4. |
+| Kaggle cannot find the base | Set `CFG.model2` to the attached model directory. The search only matches a folder named `Qwen3.5-9B`. |
+| `SMOKE = True` seems ignored | It must be assigned in the config cell **before** `FinetuneConfig(...)`, or `NTL_SMOKE=1` must already be in the environment. Setting it after that cell does nothing until you re-run the config cell. |
+| Head collapses to one class | Confirm `pooling="mean"` and that the probe ran. Last-token pooling is known to fail here. |
+| Validation BA near 0.05 | The probe did not fit. Check `feat_mean` / `feat_std` in `head.pt`. The probe should print ~0.34 before LoRA starts. |
+| Vast.ai driver too old | Host driver ≥ 570 (Blackwell) or ≥ 550 (Ada/Hopper). |
+| `unsloth_compiled_cache/` appeared in the repo | Generated cache. It is gitignored. Delete it if you do not want it in the working tree. |
+
+---
+
+## 12. Out of scope
+
+- Wiring `infer_qwen_classifier` into `src/name-that-llm-submit.ipynb`.
+- Kev-9B continue-training and d3-mini continue-training.
+- d3-flash distillation.
+- Training on 100% of train. These notebooks export a GroupKFold artifact. A final full-data pass is a later step.
+
+Leave the submit notebook alone until a full fold or the 5-fold OOF clearly beats the TF-IDF baseline of 0.315 and you have reloaded that artifact successfully.

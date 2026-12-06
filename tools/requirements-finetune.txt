@@ -1,0 +1,30 @@
+# Training-only environment for the five fine-tuning notebooks.
+# NOT used by src/name-that-llm-submit.ipynb.
+#
+# Install torch from the CUDA 12.8 index first (Blackwell / Ada / Hopper):
+#   uv venv --python 3.12 .venv-9b
+#   uv pip install --python .venv-9b/bin/python 'torch>=2.7,<2.9' \
+#       --index-url https://download.pytorch.org/whl/cu128
+#   uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
+# Launch Jupyter from this venv. Step-by-step: docs/finetune.md and README section 9.
+#
+# RunPod / Vast.ai: use an image with torch 2.8 + CUDA 12.8 and install the
+# rest from this file. Colab: the notebook installs its own pinned set.
+# Unsloth is used for the backbone; the notebook keeps a Hugging Face fallback.
+
+torch>=2.7,<2.9
+transformers==5.17.0
+peft==0.22.0
+accelerate==1.15.0
+pandas>=2.2
+scikit-learn>=1.5
+pyarrow>=15
+matplotlib>=3.8
+mlflow>=2.0
+kagglehub>=0.3
+bitsandbytes>=0.45
+unsloth>=2026.12.3
+# Unsloth 2026.12 pulls torchao 0.18, which needs torch>=2.11; torch 2.8 needs 0.13.
+torchao==0.13.0
+jupyterlab>=4.0
+ipykernel>=6.0

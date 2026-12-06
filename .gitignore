@@ -1,5 +1,6 @@
 .venv/
 .venv-9b/
+.venv-unsloth/
 venv/
 __pycache__/
 *.py[cod]
@@ -15,3 +16,6 @@ outputs/
 hf_cache/
 runs/
 wandb/
+
+# Unsloth kernel cache
+unsloth_compiled_cache/

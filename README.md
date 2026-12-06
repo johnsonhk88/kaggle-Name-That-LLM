@@ -13,7 +13,7 @@ Competition: https://www.kaggle.com/competitions/name-that-llm
 | Output | `submission.parquet` with columns `id`, `model` |
 | Metric | Balanced accuracy (mean per-class recall) |
 | Current backend | Word+char TF-IDF + LogisticRegression |
-| Later | Fine-tune Qwen3.5-9B-Base off-Kaggle, then infer in the same notebook |
+| Fine-tune | `src/local`, `src/colab`, `src/kaggle`, `src/runpod`, `src/vastai` — not scored |
 | Experts | Qwen3.5-9B-Base LoRA · Kev-9B adapter · d3-mini (Decision 3.0) |
 | Teacher only | d3-flash 9B — off-Kaggle soft labels, does not fit a T4 |
 | Study | `docs/decision-models.md` — decision models vs this task, not in the submit notebook |
@@ -28,10 +28,17 @@ Interactive `test.csv` has **3 rows**. The scored rerun has **~4000**. Do not tr
 ```
 dataset/name-that-llm/          train.csv, test.csv, sample_submission.parquet
 src/name-that-llm-submit.ipynb  ← upload this to Kaggle
+src/local/                      local fine-tuning notebook (32 GB Blackwell)
+src/colab/                      Colab fine-tuning notebook (A100/L4/T4)
+src/kaggle/                     Kaggle fine-tuning notebook (T4 x2)
+src/runpod/                     RunPod fine-tuning notebook
+src/vastai/                     Vast.ai fine-tuning notebook
 src/sample/                     public reference notebooks (not our submit)
+docs/finetune.md                shared recipe, platform matrix, artifact contract
 docs/kaggle-model-import.md     how to attach Qwen / Kev / d3-mini on Kaggle
 docs/phase-0-1.md               current status checklist
 docs/decision-models.md         decision models vs this task (Kev, d3; Drex as prior art)
+tools/requirements-finetune.txt training-only environment
 tools/d3_zeroshot_probe.py      off-Kaggle d3 zero-shot on train.csv
 tools/kev_adapter_probe.py      off-Kaggle Kev zero-shot on train.csv
 tools/drex_zeroshot_probe.py    prior-art probe (Open RAIL-M, not on the shortlist)
@@ -172,16 +179,14 @@ Rules baked into the notebook:
 
 ---
 
-## 6. After this (not in the current notebook)
+## 6. Fine-tune, then come back to the submit notebook
 
-Train **off Kaggle** (local RTX Pro 4500 32GB, Colab A100, or RunPod):
+The Qwen3.5-9B LoRA notebooks are ready. They do not change `src/name-that-llm-submit.ipynb`.
 
-1. LoRA classifier on `Qwen/Qwen3.5-9B-Base`
-2. Continue-train `jaredpalmer/kev-9b` as an 18-way choice model
-3. Probe `vllm-sr/d3-mini` zero-shot (`tools/d3_zeroshot_probe.py`) and continue-train only if it clears TF-IDF
-4. Upload adapters as **public Kaggle Datasets**
-5. Fill in `infer_qwen_classifier`, `infer_kev_decision` and `infer_d3_decision` in the **same** submit notebook
-6. Blend with the TF-IDF backend; keep T4 x2, internet off, ≤ 9 hours
+1. Follow [section 9](#9-fine-tune-qwen35-9b) below, or the full platform steps in [`docs/finetune.md`](docs/finetune.md).
+2. Trust a **full fold or 5-fold OOF**, not the 20-step smoke. The frozen probe already scores about **0.34** on fold 0, above TF-IDF **0.315**. A finished LoRA epoch has not been measured yet.
+3. Upload the exported folder (adapter + `head.pt`) as a public Kaggle Dataset only after that score is trusted.
+4. Still later, and not in these notebooks: continue-train Kev, continue-train d3-mini only if a probe beats TF-IDF, then fill `infer_qwen_classifier` / `infer_kev_decision` / `infer_d3_decision` in the **same** submit notebook and blend with TF-IDF.
 
 Kev fused CUDA kernels and d3 fused linear-attention are not T4-safe. Use a Turing DeltaNet fallback (see the GSQ path in `src/sample/0-680-modernbert-lora-sparse-ensemble.ipynb`).
 
@@ -206,4 +211,102 @@ Off-Kaggle teacher: `vllm-sr/d3-flash` (55.8 on the Jev 0.3.2 text board vs d3-m
 
 ## 8. Reference notebooks
 
-`src/sample/` is other people’s public code (starter TF-IDF, Qwen embedding ensemble, ~0.680 sparse ensemble). Copy ideas from them; do not submit those files as our entry.
+`src/sample/` is other people's public code (starter TF-IDF, Qwen embedding ensemble, ~0.680 sparse ensemble). Copy ideas from them; do not submit those files as our entry.
+
+---
+
+## 9. Fine-tune Qwen3.5-9B
+
+Train off the scored notebook. The recipe is prefill only: Unsloth loads `Qwen/Qwen3.5-9B-Base`,
+standard PEFT LoRA r16 is attached to the text backbone, and a `StandardScaler -> Linear(18)` head
+reads **mean-pooled** hidden states. `max_length=512`. Validation is GroupKFold on `prompt_id`.
+There is no generation and no chat template.
+
+| Platform | Notebook | GPU |
+|---|---|---|
+| Local | `src/local/name-that-llm-finetune.ipynb` | RTX PRO 4500 32 GB |
+| Colab | `src/colab/name-that-llm-finetune.ipynb` | A100 40 GB / L4 24 GB / T4 16 GB |
+| Kaggle training | `src/kaggle/name-that-llm-prediction.ipynb` | T4 ×2, fold 0 only |
+| RunPod | `src/runpod/name-that-llm-finetune.ipynb` | rented A100 / L40S / RTX 6000 Ada |
+| Vast.ai | `src/vastai/name-that-llm-finetune.ipynb` | rented A100 / L40S / RTX 6000 Ada |
+
+Colab, Kaggle, RunPod, and Vast.ai steps are in [`docs/finetune.md`](docs/finetune.md). The local path is below.
+
+### 9.1 Install the training environment
+
+`.venv` is for the TF-IDF submit notebook. The 9B stack goes in `.venv-9b`. From the repo root, skip `uv venv` if that directory already exists:
+
+```bash
+uv python install 3.12
+uv venv --python 3.12 .venv-9b
+uv pip install --python .venv-9b/bin/python 'torch>=2.7,<2.9' \
+    --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
+```
+
+Install the CUDA 12.8 torch wheel first. Blackwell (`sm_120`) rejects older builds. The requirements file pins `torchao==0.13.0` so Unsloth does not pull a torchao that needs torch ≥ 2.11.
+
+```bash
+.venv-9b/bin/python -c "import torch; print(torch.__version__, torch.cuda.get_device_capability())"
+.venv-9b/bin/python -c "import unsloth; print('unsloth ok')"
+```
+
+If Unsloth does not import, the notebook falls back to Hugging Face. On this machine Unsloth is installed in `.venv-unsloth`, not in `.venv-9b`. Launch Jupyter from the venv that actually imports.
+
+### 9.2 Point at the base model
+
+The local notebook is offline. It will not download weights.
+
+```bash
+ls hf_cache/qwen3.5-9b-base/config.json
+ls hf_cache/qwen3.5-9b-base/model.safetensors-0000*-of-00004.safetensors
+ls dataset/name-that-llm/train.csv
+```
+
+All four shards must be present. If the symlink is wrong:
+
+```bash
+ln -sfn /path/to/complete/Qwen3.5-9B hf_cache/qwen3.5-9b-base
+```
+
+### 9.3 Smoke, then fold 0
+
+```bash
+nvidia-smi    # the GPU must be free
+source .venv-9b/bin/activate
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+export NTL_SMOKE=1
+jupyter lab src/local/name-that-llm-finetune.ipynb
+```
+
+Run All from the repo root. A good smoke prints `missing: []`, a probe balanced accuracy near **0.34** (TF-IDF is **0.315**), `smoke: stopping after 20 steps`, and a zip in `outputs/finetune/qwen35-9b/`. Unsloth skips the in-process reload check; that is expected.
+
+Stop the kernel and run the real fold:
+
+```bash
+unset NTL_SMOKE
+export NTL_FOLDS=0
+export NTL_EPOCHS=2
+jupyter lab src/local/name-that-llm-finetune.ipynb
+```
+
+All five folds: `export NTL_FOLDS=0,1,2,3,4`. Plan on 30–60 minutes for fold 0 on 32 GB, and several hours for five folds.
+
+### 9.4 Read the bundle
+
+```
+outputs/finetune/qwen35-9b/local-fold0/
+  adapter/          PEFT LoRA r16, base_model_name_or_path = Qwen/Qwen3.5-9B-Base
+  head.pt           feat_mean, feat_std, linear.weight, linear.bias, prompt strings
+  label_map.json    the 18 official names
+  metrics.json      probe_ba, val_ba, best_epoch
+local-fold0.zip
+local-summary.json
+```
+
+`best_epoch: 0` means LoRA did not beat the probe, so the zip is the probe head plus a zero adapter. That save is valid. It is not yet a reason to edit the submit notebook.
+
+Mean pooling measured **0.341** on a frozen fold-0 probe, versus **0.228** for the final `Author:` token. Do not switch the head to the last token.
+
+Leave `src/name-that-llm-submit.ipynb` unchanged until a full fold or the 5-fold OOF beats TF-IDF and that artifact reloads. Platform commands, the Kaggle training notebook, and troubleshooting are in [`docs/finetune.md`](docs/finetune.md).

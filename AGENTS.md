@@ -10,6 +10,26 @@ Do not split the submit path into a Python package.
 
 Kaggle settings: GPU T4 x2, Internet **off**, write `submission.parquet`.
 
+## Training notebooks
+
+Not scored; off-Kaggle only. Five platform shells share one recipe:
+
+- `src/local/name-that-llm-finetune.ipynb` — 32 GB Blackwell.
+- `src/colab/name-that-llm-finetune.ipynb` — A100/L4/T4.
+- `src/kaggle/name-that-llm-prediction.ipynb` — T4 x2, one fold.
+- `src/runpod/name-that-llm-finetune.ipynb` — rented GPU.
+- `src/vastai/name-that-llm-finetune.ipynb` — rented GPU.
+
+Shared recipe: Qwen3.5-9B-Base + LoRA r16 + `StandardScaler -> Linear(18)` on **mean-pooled** hidden
+states, `max_length=512`, GroupKFold on `prompt_id`. A StandardScaler + LogisticRegression probe on
+frozen mean features initializes the head (fold 0 ~0.34); LoRA fine-tunes for two epochs at 2e-5 with
+early stopping. The backbone is loaded with Unsloth `FastLanguageModel`; LoRA is standard PEFT on the
+text backbone so the adapter stays loadable by the HF submit path. Mean pooling is required: a frozen-feature
+probe scored 0.341, versus 0.228 for the final `Author:` token, which collapsed during training.
+Export is adapter + `head.pt` + `label_map.json` + `metrics.json`; see `docs/finetune.md`.
+Do not wire the submit notebook until a fold/OOF score beats TF-IDF (`0.315`) and the reload
+check passes.
+
 ## Conventions
 
 - Exact 18 labels only (`gpt-5.5`, never `gpt5.5`).
