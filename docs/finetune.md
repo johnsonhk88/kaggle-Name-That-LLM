@@ -20,7 +20,7 @@ The training core is the same in every notebook. Only the install cell, paths, a
 | | |
 |---|---|
 | Backbone | `Qwen/Qwen3.5-9B-Base`, frozen. Language model only, not Instruct. |
-| Loader | Unsloth `FastLanguageModel`, then standard PEFT LoRA on the text backbone. Hugging Face if Unsloth is missing. |
+| Loader | Unsloth `FastLanguageModel.from_pretrained` + `get_peft_model`, or Hugging Face `Qwen3_5ForConditionalGeneration` + PEFT on the text backbone |
 | Adapter | LoRA r16, alpha 32, dropout 0.05, `task_type=FEATURE_EXTRACTION` |
 | Target modules | `q,k,v,o,gate,up,down,in_proj_qkv,in_proj_z,in_proj_a,in_proj_b,out_proj` |
 | Pooling | mean over all non-pad tokens |
@@ -28,12 +28,14 @@ The training core is the same in every notebook. Only the install cell, paths, a
 | Prompt | instruction + raw passage + `\n\nAuthor:` |
 | Length | `max_length=512`, right padding, `use_cache=False` |
 | Loss | cross-entropy, label smoothing 0.05 |
-| Optimizer | AdamW, LoRA lr 2e-5, head lr 1e-4, cosine, 5% warmup |
+| Trainer | `transformers.Trainer`. A subclass sets LoRA lr 2e-5 and head lr 1e-4. Cosine schedule, 5% warmup. |
 | Schedule | probe first, then 2 LoRA epochs. Early stopping keeps the probe head and a zero adapter if LoRA does not improve. |
 | Validation | `GroupKFold(5)` on `prompt_id`. Fold 0 is the default. |
 | Metric | balanced accuracy. TF-IDF OOF reference is **0.315**. |
 
 There is no `generate()` call and no chat template. The head reads prefill hidden states and returns 18 logits.
+
+Training is `transformers.Trainer` on both backends. There is no hand-written optimizer loop. The Unsloth backend calls `FastLanguageModel.get_peft_model` with `finetune_vision_layers=False`. The Transformers backend is `NTL_UNSLOTH=0`. If Unsloth fails, the notebook prints the error and uses the Transformers backend. On save, vision and LM-head keys are dropped so the adapter still loads with `PeftModel.from_pretrained` on the text model. Do not use `UnslothTrainer` or `SFTTrainer`; those train next-token loss.
 
 Mean pooling is required. A frozen-feature probe on fold 0 scored **0.341** with mean pooling and **0.228** with the final `Author:` token. Last-token training collapsed to one class.
 

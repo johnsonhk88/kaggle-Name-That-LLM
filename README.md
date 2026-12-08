@@ -217,10 +217,12 @@ Off-Kaggle teacher: `vllm-sr/d3-flash` (55.8 on the Jev 0.3.2 text board vs d3-m
 
 ## 9. Fine-tune Qwen3.5-9B
 
-Train off the scored notebook. The recipe is prefill only: Unsloth loads `Qwen/Qwen3.5-9B-Base`,
-standard PEFT LoRA r16 is attached to the text backbone, and a `StandardScaler -> Linear(18)` head
-reads **mean-pooled** hidden states. `max_length=512`. Validation is GroupKFold on `prompt_id`.
-There is no generation and no chat template.
+Train off the scored notebook. The recipe is prefill only. The Unsloth backend calls
+`FastLanguageModel.from_pretrained` and `FastLanguageModel.get_peft_model`. The Transformers
+backend loads `Qwen3_5ForConditionalGeneration` and attaches PEFT LoRA r16 to the text backbone.
+Both train with `transformers.Trainer`. A `StandardScaler -> Linear(18)` head reads **mean-pooled**
+hidden states. `max_length=512`. Validation is GroupKFold on `prompt_id`. There is no generation
+and no chat template.
 
 | Platform | Notebook | GPU |
 |---|---|---|
