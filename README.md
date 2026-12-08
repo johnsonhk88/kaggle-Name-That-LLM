@@ -244,7 +244,7 @@ uv pip install --python .venv-9b/bin/python 'torch>=2.7,<2.9' \
 uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
 ```
 
-Install the CUDA 12.8 torch wheel first. Blackwell (`sm_120`) rejects older builds. The requirements file pins `torchao==0.13.0` so Unsloth does not pull a torchao that needs torch ≥ 2.11.
+Install the CUDA 12.8 torch wheel first. Blackwell (`sm_120`) rejects older builds. The requirements file pins `torchao==0.15.0` for this torch 2.8 window so Unsloth does not pull torchao 0.18. A 2.10+ image must not copy that pin; the notebooks select torchao from the installed torch.
 
 ```bash
 .venv-9b/bin/python -c "import torch; print(torch.__version__, torch.cuda.get_device_capability())"

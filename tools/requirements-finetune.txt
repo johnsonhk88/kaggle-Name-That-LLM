@@ -24,7 +24,9 @@ mlflow>=2.0
 kagglehub>=0.3
 bitsandbytes>=0.45
 unsloth>=2026.12.3
-# Unsloth 2026.12 pulls torchao 0.18, which needs torch>=2.11; torch 2.8 needs 0.13.
-torchao==0.13.0
+# Only for the torch>=2.7,<2.9 window above, including 2.8+cu128.
+# Unsloth otherwise pulls torchao 0.18, whose extension needs torch>=2.12.
+# Do not copy this pin onto torch 2.10+; the notebooks select per minor.
+torchao==0.15.0
 jupyterlab>=4.0
 ipykernel>=6.0

@@ -132,7 +132,7 @@ uv pip install --python .venv-9b/bin/python 'torch>=2.7,<2.9' \
 uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
 ```
 
-Install the CUDA 12.8 torch wheel **before** the requirements file. Blackwell (`sm_120`) rejects older torch builds. The requirements file pins `torchao==0.13.0` because Unsloth 2026.12 otherwise pulls torchao 0.18, which needs torch ≥ 2.11.
+Install the CUDA 12.8 torch wheel **before** the requirements file. Blackwell (`sm_120`) rejects older torch builds. The requirements file pins `torchao==0.15.0` because that is the torch 2.6–2.9 pair, including `2.8+cu128`. Unsloth 2026.12 otherwise pulls torchao 0.18, whose extension needs torch ≥ 2.12. Do not copy `0.15.0` onto torch 2.10 or newer; the notebooks select the pin from the installed torch.
 
 Confirm the kernel you will actually run:
 
@@ -225,7 +225,7 @@ Open `outputs/finetune/qwen35-9b/local-summary.json`.
 1. Upload `src/colab/name-that-llm-finetune.ipynb`.
 2. Runtime → Change runtime type → **A100** (preferred), L4, or T4.
 3. Put the competition files at `MyDrive/name-that-llm/dataset/name-that-llm/train.csv`, or copy `kaggle.json` to `~/.kaggle/kaggle.json` so the data cell can call `kagglehub.competition_download("name-that-llm")`.
-4. Run All. The install cell pins `transformers==5.17.0`, `peft==0.22.0`, Unsloth, and `torchao==0.13.0` when torch is older than 2.11. Restart the runtime if the install says so, then Run All again.
+4. Run All. The install cell pins `transformers==5.17.0`, `peft==0.22.0`, and Unsloth, and selects torchao from the installed torch (`0.15.0` on torch 2.8, including the `+cu128` wheel). It constrains torch so pip cannot replace the CUDA wheel. Restart the runtime when the cell says so, then Run All again.
 5. The config cell mounts Drive and downloads `Qwen/Qwen3.5-9B-Base` (~19.3 GB) into `/content/hf_cache`. That cache dies with the runtime. Only the bundle is written to Drive: `MyDrive/name-that-llm/outputs/finetune/qwen35-9b/`.
 6. For a smoke, set `SMOKE = True` in the config cell (replace the `os.environ.get` line). Set it back before the full fold.
 7. Download `colab-fold0.zip`.
@@ -246,8 +246,8 @@ This is `src/kaggle/name-that-llm-prediction.ipynb`. It is a training notebook. 
 4. Competition data is attached automatically. The notebook expects `/kaggle/input/competitions/name-that-llm/train.csv`.
 5. If the install cell says transformers, peft, or Unsloth is missing:
    - attach a wheel Dataset and re-run that cell, or
-   - turn Internet **on** for this training notebook only and run the `pip install` line it prints.
-   - Restart the kernel after a wheel install, then Run All.
+   - turn Internet **on** for this training notebook only and run the install cell it prints.
+   - Restart the kernel after a wheel or pip install, then Run All.
 6. Smoke: in the config cell, replace `SMOKE = os.environ.get(...)` with `SMOKE = True`. Run All. You want `backward probe ok` and a probe BA near 0.34.
 7. Set `SMOKE` back to the env line and Run All for fold 0.
 8. Download `kaggle-fold0.zip` from `/kaggle/working/finetune/qwen35-9b/`.
@@ -347,7 +347,7 @@ payload = torch.load(head_path, map_location="cpu", weights_only=True)
 | Symptom | Fix |
 |---|---|
 | `torch ... has no sm_120` | Install torch 2.8 from the cu128 index into the kernel you are running. Restart the kernel. |
-| Unsloth / torchao import error | `pip install torchao==0.13.0` when torch is older than 2.11, then restart. Or leave Unsloth missing and use the Hugging Face fallback. |
+| Unsloth / torchao import error | Re-run the install cell so it pins the torchao build that matches the installed torch (`0.15.0` on torch 2.8, `0.16.0` on torch 2.10 + CUDA 12), then restart. Or leave Unsloth missing and use the Hugging Face fallback. |
 | `Unsloth load failed` then a normal run | Expected fallback. The adapter is still standard PEFT. |
 | Missing shards or tokenizer | `hf_cache/qwen3.5-9b-base` must be a complete snapshot, not one shard. Local mode will not download it. |
 | `train.csv` not found | Run from the repo root, or upload `dataset/name-that-llm`. On Colab/RunPod/Vast.ai, `kaggle.json` lets `kagglehub` download the competition files. |
