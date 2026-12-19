@@ -8,6 +8,13 @@
 #   uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
 # Launch Jupyter from this venv. Step-by-step: docs/finetune.md and README section 9.
 #
+# Do not run `pip install -r` this file. `uv venv` does not install pip.
+# After activating a uv venv, bare `pip` is /usr/bin/pip (Debian Python 3.14)
+# and exits with externally-managed-environment. Do not pass
+# --break-system-packages. Always pass --python:
+#   uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
+#   uv pip install --python .venv-unsloth/bin/python -r tools/requirements-finetune.txt
+#
 # RunPod / Vast.ai: use an image with torch 2.8 + CUDA 12.8 and install the
 # rest from this file. Colab: the notebook installs its own pinned set.
 # Unsloth is used for the backbone; the notebook keeps a Hugging Face fallback.

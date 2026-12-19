@@ -129,12 +129,14 @@ Raw artifacts: `outputs/d3_zeroshot_{label,desc}.json`,
 ## Probe commands
 
 ```bash
-source .venv-9b/bin/activate                                  # torch cu128 + transformers 5.17
-hf download vllm-sr/d3-mini --local-dir hf_cache/d3-mini      # 9.1 GB, once
-python tools/d3_zeroshot_probe.py --local --model hf_cache/d3-mini --limit 32
-python tools/d3_zeroshot_probe.py --local --model hf_cache/d3-mini --arm both
-python tools/kev_adapter_probe.py --model hf_cache/kev-9b --base hf_cache/qwen3.5-9b-base
+# Do not `source .venv-9b/bin/activate` on this machine. That script still
+# points at /media/.../Big-Data-Disk1, so `python` stays /usr/bin/python (3.14).
+.venv-9b/bin/python tools/d3_zeroshot_probe.py --local --model hf_cache/d3-mini --limit 32
+.venv-9b/bin/python tools/d3_zeroshot_probe.py --local --model hf_cache/d3-mini --arm both
+.venv-9b/bin/python tools/kev_adapter_probe.py --model hf_cache/kev-9b --base hf_cache/qwen3.5-9b-base
 ```
+
+`hf download vllm-sr/d3-mini --local-dir hf_cache/d3-mini` is the one-time 9.1 GB fetch. `.venv-9b` has torch cu128 and transformers 5.17. It does not have Unsloth.
 
 Both probes checkpoint every row (`outputs/*.partial.jsonl`), so an interrupted run resumes and does
 not re-score. Delete the partial to start over.

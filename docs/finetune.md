@@ -134,6 +134,8 @@ uv pip install --python .venv-9b/bin/python 'torch>=2.7,<2.9' \
 uv pip install --python .venv-9b/bin/python -r tools/requirements-finetune.txt
 ```
 
+`uv venv` does not install a `pip` binary. After activating a fresh uv venv, bare `pip` is `/usr/bin/pip` (Debian Python 3.14) and exits with `externally-managed-environment`. Do not pass `--break-system-packages`. That writes into the OS interpreter, not the venv. Always install with `uv pip install --python <venv>/bin/python`, as in the block above.
+
 Install the CUDA 12.8 torch wheel **before** the requirements file. Blackwell (`sm_120`) rejects older torch builds. The requirements file pins `torchao==0.15.0` because that is the torch 2.6–2.9 pair, including `2.8+cu128`. Unsloth 2026.12 otherwise pulls torchao 0.18, whose extension needs torch ≥ 2.12. Do not copy `0.15.0` onto torch 2.10 or newer; the notebooks select the pin from the installed torch.
 
 Confirm the kernel you will actually run:
@@ -143,7 +145,28 @@ Confirm the kernel you will actually run:
 .venv-9b/bin/python -c "import unsloth; print('unsloth', unsloth.__version__)"
 ```
 
-If the Unsloth import fails, the notebook still runs. It prints `Unsloth load failed` and uses Hugging Face. This machine's working Unsloth install is `.venv-unsloth` (torch 2.8 cu128, Unsloth 2026.12.3). `.venv-9b` has the Hugging Face stack and not Unsloth. Use whichever venv imports cleanly, and launch Jupyter from that venv so the notebook kernel matches it.
+If the Unsloth import fails, the notebook still runs. It prints `Unsloth load failed` and uses Hugging Face. This machine's working Unsloth install is `.venv-unsloth` (torch 2.8.0+cu128, Unsloth 2026.12.3, `accelerate==1.15.0`, `torchao==0.15.0`, mlflow, kagglehub). It already matches `tools/requirements-finetune.txt`. `.venv-9b` has the Hugging Face stack and not Unsloth.
+
+`source .venv-unsloth/bin/activate` works. It still has no `pip` binary, so bare `pip` is system Python 3.14. To add packages:
+
+```bash
+uv pip install --python .venv-unsloth/bin/python -r tools/requirements-finetune.txt
+```
+
+Checked: that command would make no changes to the current `.venv-unsloth`. It does not replace a torch wheel that already satisfies `torch>=2.7,<2.9`.
+
+Qwen3.5's DeltaNet conv is slow without `causal_conv1d`. The PyTorch fallback is correct. On this machine the fast kernel is already installed in `.venv-unsloth` only: `causal-conv1d==1.7.0+cu.12.8.torch.2.8` from Astral's cu128 index. Its cubin has `sm_120`, and a bf16 forward plus backward ran on this RTX PRO 4500. Torch stayed `2.8.0+cu128`. Do not put that package in `tools/requirements-finetune.txt`. That file is shared with T4, and this fused kernel is not a T4 install. Do not `pip install causal-conv1d` from PyPI, and do not run the `pip install git+xformers` line Unsloth prints. A kernel that was already running will not see the new extension until you restart Jupyter and select `Python (ntl-unsloth)`.
+
+```bash
+printf 'torch==2.8.0+cu128\n' > /tmp/ntl-torch-constraint.txt
+uv pip install --python .venv-unsloth/bin/python \
+    --no-deps \
+    --constraint /tmp/ntl-torch-constraint.txt \
+    --index https://wheels.astral.sh/simple/cu128/ \
+    'causal-conv1d==1.7.0+cu.12.8.torch.2.8'
+```
+
+Do not `source .venv-9b/bin/activate` on this machine. That script, and `.venv-9b/bin/pip`, still point at `/media/johnsonhk88/Big-Data-Disk1/...`, which is not mounted. After `source`, `python` and `pip` stay `/usr/bin` (Python 3.14). `.venv-9b/bin/python` and `.venv-9b/bin/jupyter` work if you call them by path. This `.venv-9b` was created with `python -m venv`, not `uv venv`; the failure is the stale absolute path, not a missing pip binary.
 
 `.venv` is only for the TF-IDF submit notebook. Do not install the 9B stack into it.
 
@@ -154,7 +177,7 @@ The local notebook sets `HF_HUB_OFFLINE=1`. It will not download the base model.
 ```bash
 ls hf_cache/qwen3.5-9b-base/config.json
 ls hf_cache/qwen3.5-9b-base/model.safetensors-0000*-of-00004.safetensors
-ls dataset/name-that-llm/train.csv
+ls dataset/name-that-llm/train.csv dataset/name-that-llm/test.csv dataset/name-that-llm/sample_submission.parquet
 ```
 
 You need `config.json`, `tokenizer.json`, and all four shards. A one-shard folder will fail in the preflight cell. Point the symlink at a complete snapshot:
@@ -171,7 +194,7 @@ Free the GPU first. Another 9B process will OOM this one.
 
 ```bash
 nvidia-smi
-source .venv-9b/bin/activate
+source .venv-unsloth/bin/activate
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
@@ -179,7 +202,9 @@ export NTL_SMOKE=1
 jupyter lab src/local/name-that-llm-finetune.ipynb
 ```
 
-Run All. The notebook finds the repo by walking up from the kernel's working directory until it sees `dataset/name-that-llm/train.csv`, so start Jupyter from the repo root.
+Select the `Python (ntl-unsloth)` kernel. Do not `source .venv-9b/bin/activate` here: that script points at the old disk mount, so Jupyter would be system Python 3.14. For the Hugging Face fallback, call `.venv-9b/bin/jupyter lab src/local/name-that-llm-finetune.ipynb` and select `Python (ntl-9b)`.
+
+Run All. The notebook finds the repo by walking up from the kernel's working directory until it sees `dataset/name-that-llm/train.csv`, so start Jupyter from the repo root. The data cell also loads `test.csv` and `sample_submission.parquet` from that folder. Training still uses `train` only.
 
 A good smoke prints, in order:
 
@@ -226,9 +251,9 @@ Open `outputs/finetune/qwen35-9b/local-summary.json`.
 
 1. Upload `src/colab/name-that-llm-finetune.ipynb`.
 2. Runtime → Change runtime type → **A100** (preferred), L4, or T4.
-3. Put the competition files at `MyDrive/name-that-llm/dataset/name-that-llm/train.csv`, or copy `kaggle.json` to `~/.kaggle/kaggle.json` so the data cell can call `kagglehub.competition_download("name-that-llm")`.
+3. Put `train.csv`, `test.csv`, and `sample_submission.parquet` at `MyDrive/name-that-llm/dataset/name-that-llm/`. If any file is missing, the data cell downloads the competition files and saves the missing ones on Drive, so the next runtime does not download again. For the download, add a Colab secret named `KAGGLE_API_TOKEN` (from https://www.kaggle.com/settings/api) and turn on notebook access for this notebook. Join https://www.kaggle.com/competitions/name-that-llm and accept the rules first. A legacy `kaggle.json` at `~/.kaggle/kaggle.json` still works, but `/root/.kaggle` is wiped when the runtime restarts. Do not paste a new `KGAT_...` token into `kaggle.json`. Training uses `train.csv` only. Public `test.csv` is 3 rows.
 4. Run All. The install cell pins `transformers==5.17.0`, `peft==0.22.0`, and Unsloth, and selects torchao from the installed torch (`0.15.0` on torch 2.8, including the `+cu128` wheel). It constrains torch so pip cannot replace the CUDA wheel. Restart the runtime when the cell says so, then Run All again.
-5. The config cell mounts Drive and downloads `Qwen/Qwen3.5-9B-Base` (~19.3 GB) into `/content/hf_cache`. That cache dies with the runtime. Only the bundle is written to Drive: `MyDrive/name-that-llm/outputs/finetune/qwen35-9b/`.
+5. The config cell mounts Drive and downloads `Qwen/Qwen3.5-9B-Base` (~19.3 GB) into `/content/hf_cache`. That cache dies with the runtime. The training bundle is written to Drive at `MyDrive/name-that-llm/outputs/finetune/qwen35-9b/`. The data cell also saves any missing competition files under `dataset/name-that-llm/`.
 6. For a smoke, set `SMOKE = True` in the config cell (replace the `os.environ.get` line). Set it back before the full fold.
 7. Download `colab-fold0.zip`.
 
@@ -245,7 +270,7 @@ This is `src/kaggle/name-that-llm-prediction.ipynb`. It is a training notebook. 
 1. On the competition, Code → New Notebook → File → Upload Notebook → this file.
 2. Settings: **GPU T4 ×2**. Internet **off** unless the image is missing packages.
 3. Add Input → Models → your `Qwen3.5-9B-Base` import. The path cell tries `CFG.model2` first, then any `/kaggle/input` directory named `Qwen3.5-9B` that contains `config.json`. If your import uses another folder name, set `CFG.model2` to that path.
-4. Competition data is attached automatically. The notebook expects `/kaggle/input/competitions/name-that-llm/train.csv`.
+4. Competition data is attached automatically. The notebook expects `train.csv`, `test.csv`, and `sample_submission.parquet` in `/kaggle/input/competitions/name-that-llm/`.
 5. If the install cell says transformers, peft, or Unsloth is missing:
    - attach a wheel Dataset and re-run that cell, or
    - turn Internet **on** for this training notebook only and run the install cell it prints.
@@ -270,7 +295,7 @@ Kaggle training may use Internet. The scored submit notebook must stay Internet 
 scp -P <port> -r dataset/name-that-llm root@<pod-host>:/workspace/kaggle-Name-That-LLM/dataset/
 ```
 
-The notebook looks for `/workspace/kaggle-Name-That-LLM/dataset/name-that-llm/train.csv`, then the current directory, then `kagglehub` if `~/.kaggle/kaggle.json` is present.
+The notebook looks for `/workspace/kaggle-Name-That-LLM/dataset/name-that-llm/train.csv`, then the current directory, then `kagglehub` if `~/.kaggle/kaggle.json` is present. It also loads `test.csv` and `sample_submission.parquet` from that folder, downloading any missing file when credentials are present.
 
 4. Open `src/runpod/name-that-llm-finetune.ipynb`. The first cell installs the same pins as Colab. Restart the kernel if imports fail, then Run All.
 5. Internet must be on for Unsloth and the 19.3 GB base download. `HF_HOME` is `/workspace/hf_cache`, so the download survives a kernel restart.
@@ -335,7 +360,7 @@ payload = torch.load(head_path, map_location="cpu", weights_only=True)
 
 - [ ] The notebook kernel is the venv you installed (`torch 2.8+cu128` locally).
 - [ ] Base snapshot has four shards, or the platform is allowed to download it.
-- [ ] `train.csv` loads as 2,699 rows, 18 labels, 150 prompts.
+- [ ] `train.csv` loads as 2,699 rows, 18 labels, 150 prompts. `test.csv` and `sample_submission.parquet` load beside it. Training does not use `test`.
 - [ ] Smoke prints `backward probe ok` and a probe BA near 0.34.
 - [ ] Full fold writes `*-fold0.zip` with `adapter/`, `head.pt`, `label_map.json`, `metrics.json`, and `README.md`.
 - [ ] Hugging Face reload prints `RELOAD OK` when you ask for it. Unsloth skipping that check is expected.
@@ -349,10 +374,15 @@ payload = torch.load(head_path, map_location="cpu", weights_only=True)
 | Symptom | Fix |
 |---|---|
 | `torch ... has no sm_120` | Install torch 2.8 from the cu128 index into the kernel you are running. Restart the kernel. |
+| `` `causal_conv1d_fn` is falling back `` | Speed warning, not a failed probe. `backward probe ok` is still valid. Locally the fast kernel is `causal-conv1d==1.7.0+cu.12.8.torch.2.8` in `.venv-unsloth` (cubin has `sm_120`; bf16 forward and backward ran). Install with `uv pip --python .venv-unsloth/bin/python --no-deps` from `https://wheels.astral.sh/simple/cu128/`, constrain `torch==2.8.0+cu128`, then restart the kernel. If `cuobjdump -lelf` on `causal_conv1d_cuda*.so` has no `sm_120`, uninstall it. Do not `pip install causal-conv1d` from PyPI, and do not add it to `tools/requirements-finetune.txt`. |
+| `_POSIX_C_SOURCE` redefined while Triton compiles | Expected noise. uv's Python 3.12 headers define `200809L`; system glibc headers define `202405L`. The kernel still compiles. Ignore it. |
+| Unsloth says to `pip install git+xformers` | Do not. xformers `0.0.32.post2` has a broken FA3 path on SM 12.0, so Unsloth leaves Flash Attention off. Bare `pip` hits Debian Python 3.14, and a from-source build can replace the cu128 torch wheel. |
+| `externally-managed-environment` from `pip install -r tools/requirements-finetune.txt` | A uv venv has no `pip`, so bare `pip` is Debian Python 3.14. Do not use `--break-system-packages`. Run `uv pip install --python .venv-unsloth/bin/python -r tools/requirements-finetune.txt` (or `.venv-9b/bin/python`). |
+| `source .venv-9b/bin/activate` still runs `/usr/bin/python` | `activate` and `.venv-9b/bin/pip` still point at `/media/.../Big-Data-Disk1`, which is not mounted. Call `.venv-9b/bin/python` or `.venv-unsloth/bin/jupyter` by path. Do not trust `source` until those scripts are rewritten. |
 | Unsloth / torchao import error | Re-run the install cell so it pins the torchao build that matches the installed torch (`0.15.0` on torch 2.8, `0.16.0` on torch 2.10 + CUDA 12), then restart. Or leave Unsloth missing and use the Hugging Face fallback. |
 | `Unsloth load failed` then a normal run | Expected fallback. The adapter is still standard PEFT. |
 | Missing shards or tokenizer | `hf_cache/qwen3.5-9b-base` must be a complete snapshot, not one shard. Local mode will not download it. |
-| `train.csv` not found | Run from the repo root, or upload `dataset/name-that-llm`. On Colab/RunPod/Vast.ai, `kaggle.json` lets `kagglehub` download the competition files. |
+| `train.csv` not found / `User is not authenticated` | On Colab, upload `train.csv`, `test.csv`, and `sample_submission.parquet` to `MyDrive/name-that-llm/dataset/name-that-llm/`, or add a Colab secret `KAGGLE_API_TOKEN` with notebook access on, then rerun the data cell. Accept the competition rules first. A new token is not a `kaggle.json`. On RunPod/Vast.ai, set `KAGGLE_API_TOKEN` or add `~/.kaggle/kaggle.json`. Locally, run from the repo root so `dataset/name-that-llm/` contains all three files. |
 | CUDA OOM at batch 4 | On 32 GB use batch 2. `auto_tune` already does this. Do not override it upward. |
 | CUDA OOM on 16 GB | `auto_tune` selects 4-bit, batch 1. Unsloth advises against that for Qwen3.5. Prefer a 24 GB+ GPU. |
 | QLoRA fails in DeltaNet | Switch to bf16 on 24 GB or more. Do not force 4-bit if bf16 fits. |

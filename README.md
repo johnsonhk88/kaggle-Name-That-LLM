@@ -62,9 +62,12 @@ pip install -r requirements.txt jupyter
 jupyter notebook src/name-that-llm-submit.ipynb
 ```
 
+On this machine that `source` does not enter `.venv`. `activate` and `.venv/bin/pip` still point at `/media/johnsonhk88/Big-Data-Disk1/...`, which is not mounted, and `.venv/bin/python` is `/usr/bin/python3` (3.14). Recreate the venv in place before trusting this block. The 9B envs are in section 9; do not install that stack here.
+
 Or run all cells from the repo root without Jupyter:
 
 ```bash
+# Same caveat: source .venv/bin/activate is a no-op until the venv is recreated.
 source .venv/bin/activate
 python - << 'PY'
 import json
@@ -253,7 +256,11 @@ Install the CUDA 12.8 torch wheel first. Blackwell (`sm_120`) rejects older buil
 .venv-9b/bin/python -c "import unsloth; print('unsloth ok')"
 ```
 
-If Unsloth does not import, the notebook falls back to Hugging Face. On this machine Unsloth is installed in `.venv-unsloth`, not in `.venv-9b`. Launch Jupyter from the venv that actually imports.
+If Unsloth does not import, the notebook falls back to Hugging Face. On this machine Unsloth is installed in `.venv-unsloth` (torch 2.8.0+cu128, Unsloth 2026.12.3), not in `.venv-9b`. That env already matches `tools/requirements-finetune.txt`. It also has `causal-conv1d==1.7.0+cu.12.8.torch.2.8` (sm_120 cubin, checked). That wheel is local only. Do not add it to the shared requirements file, and do not install it with bare `pip`. Restart Jupyter after installing it. The `_POSIX_C_SOURCE` redefined lines during Triton compile are warnings, not a failed run.
+
+Do not run `pip install` inside a uv venv. `uv venv` does not install pip, so bare `pip` is `/usr/bin/pip` (Debian Python 3.14) and PEP 668 refuses the install. `--break-system-packages` installs into the OS Python, not the venv. Add packages with `uv pip install --python <venv>/bin/python`.
+
+`source .venv-unsloth/bin/activate` works. `source .venv-9b/bin/activate` does not, on this machine: that script and `.venv-9b/bin/pip` still point at `/media/johnsonhk88/Big-Data-Disk1/...`, which is not mounted. After that `source`, `python` is `/usr/bin/python` (3.14). Call `.venv-9b/bin/python` and `.venv-9b/bin/jupyter` by path.
 
 ### 9.2 Point at the base model
 
@@ -262,7 +269,7 @@ The local notebook is offline. It will not download weights.
 ```bash
 ls hf_cache/qwen3.5-9b-base/config.json
 ls hf_cache/qwen3.5-9b-base/model.safetensors-0000*-of-00004.safetensors
-ls dataset/name-that-llm/train.csv
+ls dataset/name-that-llm/train.csv dataset/name-that-llm/test.csv dataset/name-that-llm/sample_submission.parquet
 ```
 
 All four shards must be present. If the symlink is wrong:
@@ -275,12 +282,14 @@ ln -sfn /path/to/complete/Qwen3.5-9B hf_cache/qwen3.5-9b-base
 
 ```bash
 nvidia-smi    # the GPU must be free
-source .venv-9b/bin/activate
+source .venv-unsloth/bin/activate
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export NTL_SMOKE=1
 jupyter lab src/local/name-that-llm-finetune.ipynb
 ```
+
+Select the `Python (ntl-unsloth)` kernel. Do not `source .venv-9b/bin/activate`: it still points at the old disk mount, so Jupyter would be system Python 3.14. For the Hugging Face fallback, run `.venv-9b/bin/jupyter lab src/local/name-that-llm-finetune.ipynb` and select `Python (ntl-9b)`.
 
 Run All from the repo root. A good smoke prints `missing: []`, a probe balanced accuracy near **0.34** (TF-IDF is **0.315**), `smoke: stopping after 20 steps`, and a zip in `outputs/finetune/qwen35-9b/`. Unsloth skips the in-process reload check; that is expected.
 
