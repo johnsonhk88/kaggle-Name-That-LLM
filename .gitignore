@@ -16,6 +16,6 @@ outputs/
 hf_cache/
 runs/
 wandb/
-
+local/mlruns/*
 # Unsloth kernel cache
 unsloth_compiled_cache/

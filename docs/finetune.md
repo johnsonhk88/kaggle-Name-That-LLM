@@ -66,6 +66,21 @@ outputs/finetune/qwen35-9b/
 
 Other platforms use the same layout with `run_name` `colab`, `kaggle`, `runpod`, or `vastai`.
 
+Each fold run also logs the exact fold training and validation slices as MLflow datasets
+(`mlflow.log_input`), plus `confusion_matrix.json` — a gold-by-predicted table with the 18
+label names — under the run artifacts next to `confusion_matrix.png`. The dataset records
+appear in the MLflow Datasets tab and link the run to its GroupKFold split. This is
+training-only; the submit notebook does not log to MLflow.
+
+Per-epoch Trainer metrics are logged twice at each evaluation: against the training step
+(`state.global_step`) as `train_loss` (mean of that epoch's Trainer `loss` logs), `val_loss`
+(Trainer `eval_loss`), and `val_ba` (Trainer `eval_balanced_accuracy`, the same value as the
+printed per-epoch `val_ba` and Balanced Accuracy column), and against the epoch number as
+`epoch_train_loss`, `epoch_val_loss`, and `epoch_val_ba`. MLflow labels both x-axes "Step";
+the `epoch_*` series use epoch numbers 1..N. The final restored-checkpoint summary metrics
+are logged one step after the last training step so they do not collide with the per-epoch
+`val_ba` curve.
+
 `head.pt` is a dict, not a raw `state_dict`:
 
 | Field | Meaning |
