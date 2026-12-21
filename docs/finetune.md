@@ -385,7 +385,7 @@ payload = torch.load(head_path, map_location="cpu", weights_only=True)
 
 | Symptom | Fix |
 |---|---|
-| `torch ... has no sm_120` | Install torch 2.8 from the cu128 index into the kernel you are running. Restart the kernel. |
+| `CUDA kernels do not run on ...` | The preflight matmul failed on this GPU. Install a torch wheel built for a compatible compute capability (e.g. cu128 or cu130) into the kernel you are running, then restart. An `sm_89` (Ada/L4) GPU is not listed by `get_arch_list()` on CUDA 13 wheels because `sm_86` cubins are binary-compatible with it; the preflight runs a real matmul instead of exact-match checking the list. |
 | `` `causal_conv1d_fn` is falling back `` | Speed warning, not a failed probe. `backward probe ok` is still valid. Locally the fast kernel is `causal-conv1d==1.7.0+cu.12.8.torch.2.8` in `.venv-unsloth` (cubin has `sm_120`; bf16 forward and backward ran). Install with `uv pip --python .venv-unsloth/bin/python --no-deps` from `https://wheels.astral.sh/simple/cu128/`, constrain `torch==2.8.0+cu128`, then restart the kernel. If `cuobjdump -lelf` on `causal_conv1d_cuda*.so` has no `sm_120`, uninstall it. Do not `pip install causal-conv1d` from PyPI, and do not add it to `tools/requirements-finetune.txt`. |
 | `_POSIX_C_SOURCE` redefined while Triton compiles | Expected noise. uv's Python 3.12 headers define `200809L`; system glibc headers define `202405L`. The kernel still compiles. Ignore it. |
 | Unsloth says to `pip install git+xformers` | Do not. xformers `0.0.32.post2` has a broken FA3 path on SM 12.0, so Unsloth leaves Flash Attention off. Bare `pip` hits Debian Python 3.14, and a from-source build can replace the cu128 torch wheel. |
