@@ -187,7 +187,7 @@ Do not `source .venv-9b/bin/activate` on this machine. That script, and `.venv-9
 
 ### 4.2 Base model and data
 
-The local notebook sets `HF_HUB_OFFLINE=1`. It will not download the base model.
+By default the local notebook (`NTL_ALLOW_DOWNLOAD=1`) downloads `Qwen/Qwen3.5-9B-Base` into `hf_cache/qwen3.5-9b-base` during preflight if the snapshot is missing or incomplete (~19 GB, resumable). Set `NTL_ALLOW_DOWNLOAD=0` to stay offline and require an existing complete snapshot.
 
 ```bash
 ls hf_cache/qwen3.5-9b-base/config.json
@@ -195,13 +195,11 @@ ls hf_cache/qwen3.5-9b-base/model.safetensors-0000*-of-00004.safetensors
 ls dataset/name-that-llm/train.csv dataset/name-that-llm/test.csv dataset/name-that-llm/sample_submission.parquet
 ```
 
-You need `config.json`, `tokenizer.json`, and all four shards. A one-shard folder will fail in the preflight cell. Point the symlink at a complete snapshot:
+You need `config.json`, `tokenizer.json`, and all four shards. A one-shard folder will fail in the preflight cell. To use a snapshot stored elsewhere, symlink only the Base model:
 
 ```bash
-ln -sfn /path/to/complete/Qwen3.5-9B hf_cache/qwen3.5-9b-base
+ln -sfn /path/to/Qwen3.5-9B-Base hf_cache/qwen3.5-9b-base
 ```
-
-On this machine that symlink already points at `Model-download/Qwen3.5-9B`.
 
 ### 4.3 Smoke, then the real fold
 
@@ -211,9 +209,8 @@ Free the GPU first. Another 9B process will OOM this one.
 nvidia-smi
 source .venv-unsloth/bin/activate
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-export HF_HUB_OFFLINE=1
-export TRANSFORMERS_OFFLINE=1
 export NTL_SMOKE=1
+# export NTL_ALLOW_DOWNLOAD=0   # uncomment to require a pre-populated hf_cache
 jupyter lab src/local/name-that-llm-finetune.ipynb
 ```
 
@@ -396,7 +393,7 @@ payload = torch.load(head_path, map_location="cpu", weights_only=True)
 | `source .venv-9b/bin/activate` still runs `/usr/bin/python` | `activate` and `.venv-9b/bin/pip` still point at `/media/.../Big-Data-Disk1`, which is not mounted. Call `.venv-9b/bin/python` or `.venv-unsloth/bin/jupyter` by path. Do not trust `source` until those scripts are rewritten. |
 | Unsloth / torchao import error | Re-run the install cell so it pins the torchao build that matches the installed torch (`0.15.0` on torch 2.8, `0.16.0` on torch 2.10 + CUDA 12), then restart. Or leave Unsloth missing and use the Hugging Face fallback. |
 | `Unsloth load failed` then a normal run | Expected fallback. The adapter is still standard PEFT. |
-| Missing shards or tokenizer | `hf_cache/qwen3.5-9b-base` must be a complete snapshot, not one shard. Local mode will not download it. |
+| Missing shards or tokenizer | `hf_cache/qwen3.5-9b-base` must be a complete snapshot, not one shard. With `NTL_ALLOW_DOWNLOAD=1` (default) preflight downloads `Qwen/Qwen3.5-9B-Base`; with `NTL_ALLOW_DOWNLOAD=0` it raises instead of downloading. |
 | `train.csv` not found / `User is not authenticated` | On Colab, upload `train.csv`, `test.csv`, and `sample_submission.parquet` to `MyDrive/name-that-llm/dataset/name-that-llm/`, or add a Colab secret `KAGGLE_API_TOKEN` with notebook access on, then rerun the data cell. Accept the competition rules first. A new token is not a `kaggle.json`. On RunPod/Vast.ai, set `KAGGLE_API_TOKEN` or add `~/.kaggle/kaggle.json`. Locally, run from the repo root so `dataset/name-that-llm/` contains all three files. |
 | CUDA OOM at batch 4 | On 32 GB use batch 2. `auto_tune` already does this. Do not override it upward. |
 | CUDA OOM on 16 GB | `auto_tune` selects 4-bit, batch 1. Unsloth advises against that for Qwen3.5. Prefer a 24 GB+ GPU. |

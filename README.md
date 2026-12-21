@@ -264,7 +264,7 @@ Do not run `pip install` inside a uv venv. `uv venv` does not install pip, so ba
 
 ### 9.2 Point at the base model
 
-The local notebook is offline. It will not download weights.
+By default the local notebook (`NTL_ALLOW_DOWNLOAD=1`) downloads `Qwen/Qwen3.5-9B-Base` into `hf_cache/qwen3.5-9b-base` during preflight if the snapshot is missing or incomplete (~19 GB, resumable). Set `NTL_ALLOW_DOWNLOAD=0` to stay offline and require an existing complete snapshot.
 
 ```bash
 ls hf_cache/qwen3.5-9b-base/config.json
@@ -272,10 +272,10 @@ ls hf_cache/qwen3.5-9b-base/model.safetensors-0000*-of-00004.safetensors
 ls dataset/name-that-llm/train.csv dataset/name-that-llm/test.csv dataset/name-that-llm/sample_submission.parquet
 ```
 
-All four shards must be present. If the symlink is wrong:
+All four shards must be present. To use a snapshot stored elsewhere, symlink only the Base model:
 
 ```bash
-ln -sfn /path/to/complete/Qwen3.5-9B hf_cache/qwen3.5-9b-base
+ln -sfn /path/to/Qwen3.5-9B-Base hf_cache/qwen3.5-9b-base
 ```
 
 ### 9.3 Smoke, then fold 0
@@ -284,8 +284,8 @@ ln -sfn /path/to/complete/Qwen3.5-9B hf_cache/qwen3.5-9b-base
 nvidia-smi    # the GPU must be free
 source .venv-unsloth/bin/activate
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export NTL_SMOKE=1
+# export NTL_ALLOW_DOWNLOAD=0   # uncomment to require a pre-populated hf_cache
 jupyter lab src/local/name-that-llm-finetune.ipynb
 ```
 
