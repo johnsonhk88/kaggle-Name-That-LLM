@@ -184,12 +184,12 @@ Rules baked into the notebook:
 
 ## 6. Fine-tune, then come back to the submit notebook
 
-The Qwen3.5-9B LoRA notebooks are ready. They do not change `src/name-that-llm-submit.ipynb`.
+The Qwen3.5-9B LoRA notebooks export a standard PEFT adapter + `head.pt` bundle; `src/name-that-llm-submit.ipynb` loads it when attached.
 
 1. Follow [section 9](#9-fine-tune-qwen35-9b) below, or the full platform steps in [`docs/finetune.md`](docs/finetune.md).
 2. Trust a **full fold or 5-fold OOF**, not the 20-step smoke. The frozen probe already scores about **0.34** on fold 0, above TF-IDF **0.315**. A finished LoRA epoch has not been measured yet.
-3. Upload the exported folder (adapter + `head.pt`) as a public Kaggle Dataset only after that score is trusted.
-4. Still later, and not in these notebooks: continue-train Kev, continue-train d3-mini only if a probe beats TF-IDF, then fill `infer_qwen_classifier` / `infer_kev_decision` / `infer_d3_decision` in the **same** submit notebook and blend with TF-IDF.
+3. Package the exported folder with `tools/package_kaggle_model.py` (see [9.4](#94-read-the-bundle)) and upload the clean folder as a Kaggle Model/Dataset only after that score is trusted.
+4. Remaining expert slots: continue-train Kev, continue-train d3-mini only if a probe beats TF-IDF, then fill `infer_kev_decision` / `infer_d3_decision` in the **same** submit notebook. `infer_qwen_classifier` is already wired for the Qwen3.5-9B LoRA adapter.
 
 Kev fused CUDA kernels and d3 fused linear-attention are not T4-safe. Use a Turing DeltaNet fallback (see the GSQ path in `src/sample/0-680-modernbert-lora-sparse-ensemble.ipynb`).
 
@@ -316,8 +316,28 @@ local-fold0.zip
 local-summary.json
 ```
 
+### Package for Kaggle
+
+Clean out `_trainer/` and `.ipynb_checkpoints/`, fix permissions, and build the upload folder + zip:
+
+```bash
+python tools/package_kaggle_model.py \
+    outputs/finetune/qwen35-9b/local-fold0 \
+    --name ntl-qwen35-9b-lora \
+    --out /tmp/ntl-upload
+```
+
+Outputs:
+
+- Folder: `/tmp/ntl-upload/ntl-qwen35-9b-lora/` (upload this unzipped to Kaggle Models or a Dataset)
+- Zip: `/tmp/ntl-upload/ntl-qwen35-9b-lora.zip`
+
+Add `--kaggle-id <your-username>/ntl-qwen35-9b-lora` to also write
+`dataset-metadata.json` for `kaggle datasets create -p /tmp/ntl-upload/ntl-qwen35-9b-lora`.
+See [`docs/kaggle-model-import.md`](docs/kaggle-model-import.md) for upload and attach steps.
+
 `best_epoch: 0` means LoRA did not beat the probe, so the zip is the probe head plus a zero adapter. That save is valid. It is not yet a reason to edit the submit notebook.
 
 Mean pooling measured **0.341** on a frozen fold-0 probe, versus **0.228** for the final `Author:` token. Do not switch the head to the last token.
 
-Leave `src/name-that-llm-submit.ipynb` unchanged until a full fold or the 5-fold OOF beats TF-IDF and that artifact reloads. Platform commands, the Kaggle training notebook, and troubleshooting are in [`docs/finetune.md`](docs/finetune.md).
+Only wire the submit notebook to an artifact whose full fold or 5-fold OOF beats TF-IDF and reloads cleanly. Platform commands, the Kaggle training notebook, and troubleshooting are in [`docs/finetune.md`](docs/finetune.md).

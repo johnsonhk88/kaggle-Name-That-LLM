@@ -58,7 +58,7 @@ outputs/finetune/qwen35-9b/
     metrics.json
     confusion_matrix.png
     README.md
-  local-fold0.zip                        # sibling of the folder, ~38 MB
+  local-fold0.zip                        # sibling of the folder, ~161 MB
   local-val_preds.parquet
   local-summary.json
   mlflow.db                              # only if MLflow imported
@@ -341,7 +341,16 @@ Vast.ai can preempt the instance. The notebook writes the bundle at the end of t
 1. Open `metrics.json`. `probe_ba` should be near 0.34. `val_ba` must beat **0.315** before this artifact is a candidate.
 2. Check `label_map.json` is the 18 official names (`gpt-5.5`, never `gpt5.5`).
 3. Check `adapter/adapter_config.json` has `base_model_name_or_path` equal to `Qwen/Qwen3.5-9B-Base` and `r` equal to 16.
-4. Upload the **folder** (adapter + `head.pt` + json), not only the zip, as a public Kaggle Dataset when you are ready to attach it. Do not attach it to the submit notebook until a full fold or the 5-fold OOF is trusted.
+4. Package the **folder** (adapter + `head.pt` + json) with `tools/package_kaggle_model.py` and upload the clean folder as a public Kaggle Model/Dataset when you are ready to attach it. Do not attach it to the submit notebook until a full fold or the 5-fold OOF is trusted.
+
+   ```bash
+   python tools/package_kaggle_model.py \
+       outputs/finetune/qwen35-9b/local-fold0 \
+       --name ntl-qwen35-9b-lora \
+       --out /tmp/ntl-upload
+   ```
+
+   This writes `/tmp/ntl-upload/ntl-qwen35-9b-lora/` (upload unzipped) and `/tmp/ntl-upload/ntl-qwen35-9b-lora.zip`, skipping `_trainer/` and `.ipynb_checkpoints/`. See [`docs/kaggle-model-import.md`](kaggle-model-import.md#6-fine-tunes-phase-5) for upload options and submit-notebook discovery.
 5. Keep the adapter unmerged. The submit path may still need the same base for the Kev adapter.
 
 The submit-side load, when that notebook is wired later, is:

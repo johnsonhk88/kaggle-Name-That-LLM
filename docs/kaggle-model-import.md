@@ -78,15 +78,46 @@ Use `src/name-that-llm-submit.ipynb`:
 - [ ] Interactive run stays on TF-IDF (`light: true`) because `test.csv` has 3 rows
 - [ ] After a real **Submit**, `KAGGLE_IS_COMPETITION_RERUN` is set; then the expert slots run (still TF-IDF fallback until Phase 2–3)
 
-## 6. Fine-tunes (later, Phase 5)
+## 6. Fine-tunes (Phase 5)
 
-Train off-Kaggle. Upload **public** Datasets:
+Train off-Kaggle. Package the artifact cleanly with:
 
-- `ntl-qwen35-9b-lora` — adapter + 18-way `head.pt` + `label_map.json`
-- `ntl-kev-9b-ntl` — continued Kev adapter + calibrated `head.pt`
-- `ntl-d3-mini-ntl` — only if the zero-shot probe clears TF-IDF
+```bash
+python tools/package_kaggle_model.py \
+    outputs/finetune/qwen35-9b/local-fold0 \
+    --name ntl-qwen35-9b-lora \
+    --out /tmp/ntl-upload \
+    --kaggle-id <your-username>/ntl-qwen35-9b-lora
+```
+
+This copies only `adapter/adapter_config.json`, `adapter/adapter_model.safetensors`, `head.pt`,
+`label_map.json`, `metrics.json`, `train_config.json`, `README.md`, and `confusion_matrix.png`
+into a clean folder, chmods them readable, and writes `/tmp/ntl-upload/ntl-qwen35-9b-lora.zip`.
+It skips `_trainer/`, `.ipynb_checkpoints/`, and old zips.
+
+Upload the **unzipped folder**:
+
+- **Kaggle Dataset (recommended):** `kaggle datasets create -p /tmp/ntl-upload/ntl-qwen35-9b-lora`,
+  or `kaggle.com/datasets` → New Dataset → drag the folder (or the zip, which Kaggle extracts).
+  Make it public if Kaggle refuses a private input during a competition commit.
+- **Kaggle Models:** `kaggle.com/models` → New Model → upload the folder contents. If the Model
+  import drops `head.pt` or the adapter files, use a Dataset instead.
+
+Attach both the public `Qwen/Qwen3.5-9B-Base` Model and `ntl-qwen35-9b-lora` to
+`src/name-that-llm-submit.ipynb`. The notebook searches `/kaggle/input` for
+`adapter/adapter_config.json` + a valid `head.pt`, and also supports a `.zip` fallback
+(extracted to `/kaggle/tmp/ntl_adapter`). Set `BASE_DIR_OVERRIDE` / `ADAPTER_DIR_OVERRIDE`
+in the setup cell if auto-discovery picks the wrong path.
+
+The submit path runs the Qwen adapter on T4 x2 in fp16 with `device_map="auto"` (sharded
+across both T4s), mean-pooled hidden states, the exact prompt strings from `head.pt`, and
+`max_length=512`. It runs on the interactive 3-row `test.csv` too so loading can be smoke-tested.
+If the base/adapter are missing it falls back to TF-IDF; if they are attached but fail to load,
+it raises instead of silently submitting TF-IDF.
 
 Do not merge a full 9B checkpoint unless quantization is solved. Adapters are enough.
+Other planned artifacts: `ntl-kev-9b-ntl` — continued Kev adapter + calibrated `head.pt`;
+`ntl-d3-mini-ntl` — only if the zero-shot probe clears TF-IDF.
 
 ## 7. T4 rules of the road
 
