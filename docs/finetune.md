@@ -31,7 +31,7 @@ The training core is the same in every notebook. Only the install cell, paths, a
 | Trainer | `transformers.Trainer`. A subclass sets LoRA lr 2e-5 and head lr 1e-4. Cosine schedule, 5% warmup. |
 | Schedule | probe first, then 2 LoRA epochs. Early stopping keeps the probe head and a zero adapter if LoRA does not improve. |
 | Validation | `GroupKFold(5)` on `prompt_id`. Fold 0 is the default. |
-| Metric | balanced accuracy. TF-IDF OOF reference is **0.315**. |
+| Metric | balanced accuracy selects the checkpoint (greater is better). Eval also logs macro precision, recall, and F1. TF-IDF OOF reference is **0.315**. |
 
 There is no `generate()` call and no chat template. The head reads prefill hidden states and returns 18 logits.
 
@@ -74,9 +74,10 @@ training-only; the submit notebook does not log to MLflow.
 
 Per-epoch Trainer metrics are logged twice at each evaluation: against the training step
 (`state.global_step`) as `train_loss` (mean of that epoch's Trainer `loss` logs), `val_loss`
-(Trainer `eval_loss`), and `val_ba` (Trainer `eval_balanced_accuracy`, the same value as the
-printed per-epoch `val_ba` and Balanced Accuracy column), and against the epoch number as
-`epoch_train_loss`, `epoch_val_loss`, and `epoch_val_ba`. MLflow labels both x-axes "Step";
+(Trainer `eval_loss`), `val_ba` (Trainer `eval_balanced_accuracy`, the same value as the
+printed per-epoch `val_ba`), and macro `val_precision`, `val_recall`, and `val_f1`. The same
+values are logged against the epoch number as `epoch_train_loss`, `epoch_val_loss`,
+`epoch_val_ba`, `epoch_val_precision`, `epoch_val_recall`, and `epoch_val_f1`. MLflow labels both x-axes "Step";
 the `epoch_*` series use epoch numbers 1..N. The final restored-checkpoint summary metrics
 are logged one step after the last training step so they do not collide with the per-epoch
 `val_ba` curve.

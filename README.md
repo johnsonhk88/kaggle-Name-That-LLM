@@ -311,7 +311,7 @@ outputs/finetune/qwen35-9b/local-fold0/
   adapter/          PEFT LoRA r16, base_model_name_or_path = Qwen/Qwen3.5-9B-Base
   head.pt           feat_mean, feat_std, linear.weight, linear.bias, prompt strings
   label_map.json    the 18 official names
-  metrics.json      probe_ba, val_ba, best_epoch
+  metrics.json      probe_ba, val_ba, val_precision, val_recall, val_f1, best_epoch
 local-fold0.zip
 local-summary.json
 ```
