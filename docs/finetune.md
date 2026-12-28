@@ -28,8 +28,8 @@ The training core is the same in every notebook. Only the install cell, paths, a
 | Prompt | instruction + raw passage + `\n\nAuthor:` |
 | Length | `max_length=512`, right padding, `use_cache=False` |
 | Loss | cross-entropy, label smoothing 0.05 |
-| Trainer | `transformers.Trainer`. A subclass sets LoRA lr 2e-5 and head lr 1e-4. Cosine schedule, 5% warmup. |
-| Schedule | probe first, then 2 LoRA epochs. Early stopping keeps the probe head and a zero adapter if LoRA does not improve. |
+| Trainer | `transformers.Trainer`. A subclass sets LoRA lr 1e-5 and head lr 1e-5. Cosine schedule, 5% warmup. |
+| Schedule | probe first, then up to 2 LoRA epochs. Training stops if an epoch does not beat the probe. The export keeps the probe head and the initial adapter in that case. |
 | Validation | `GroupKFold(5)` on `prompt_id`. Fold 0 is the default. |
 | Metric | balanced accuracy selects the checkpoint (greater is better). Eval also logs macro precision, recall, and F1. TF-IDF OOF reference is **0.315**. |
 
