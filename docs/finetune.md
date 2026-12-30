@@ -286,7 +286,7 @@ This is `src/kaggle/name-that-llm-prediction.ipynb`. It is a training notebook. 
 
 1. On the competition, Code → New Notebook → File → Upload Notebook → this file.
 2. Settings: **GPU T4 ×2**. Internet **off** unless the image is missing packages.
-3. Add Input → Models → your `Qwen3.5-9B-Base` import. The path cell tries `CFG.model2` first, then any `/kaggle/input` directory named `Qwen3.5-9B` that contains `config.json`. If your import uses another folder name, set `CFG.model2` to that path.
+3. Add Input → Models → `Qwen/Qwen3.5-9B-Base`. The path must contain `9b-base`. A folder named `Qwen3.5-9B` is the post-trained checkpoint and is rejected. Set `CFG.model2` only if auto-discovery misses a correctly named Base snapshot.
 4. Competition data is attached automatically. The notebook expects `train.csv`, `test.csv`, and `sample_submission.parquet` in `/kaggle/input/competitions/name-that-llm/`.
 5. If the install cell says transformers, peft, or Unsloth is missing:
    - attach a wheel Dataset and re-run that cell, or
@@ -372,6 +372,8 @@ text = full.model.language_model
 full.model.visual = None
 full.lm_head = None
 text = PeftModel.from_pretrained(text, adapter_dir)
+# Do not wrap the forward in torch.autocast(..., dtype=torch.float16).
+# On T4 that recasts the Gated DeltaNet float32 matmuls back to fp16.
 
 payload = torch.load(head_path, map_location="cpu", weights_only=True)
 # state_dict: feat_mean, feat_std, linear.weight, linear.bias
@@ -417,7 +419,7 @@ payload = torch.load(head_path, map_location="cpu", weights_only=True)
 | QLoRA fails in DeltaNet | Switch to bf16 on 24 GB or more. Do not force 4-bit if bf16 fits. |
 | Unsloth reload OOMs | Expected. The notebook skips that check when Unsloth is on. Reload in a fresh Hugging Face process, or set `NTL_UNSLOTH=0` on the local notebook. |
 | Kaggle sharded backward fails | Set `FT.force_4bit=True` and use one T4. |
-| Kaggle cannot find the base | Set `CFG.model2` to the attached model directory. The search only matches a folder named `Qwen3.5-9B`. |
+| Kaggle cannot find the base | Attach `Qwen/Qwen3.5-9B-Base`. The path must contain `9b-base`. A folder named `Qwen3.5-9B` is the post-trained checkpoint and is rejected. Set `CFG.model2` only to a Base directory. |
 | `SMOKE = True` seems ignored | It must be assigned in the config cell **before** `FinetuneConfig(...)`, or `NTL_SMOKE=1` must already be in the environment. Setting it after that cell does nothing until you re-run the config cell. |
 | Head collapses to one class | Confirm `pooling="mean"` and that the probe ran. Last-token pooling is known to fail here. |
 | Validation BA near 0.05 | The probe did not fit. Check `feat_mean` / `feat_std` in `head.pt`. The probe should print ~0.34 before LoRA starts. |

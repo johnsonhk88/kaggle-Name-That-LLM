@@ -17,6 +17,7 @@ This file is the working checklist. Tick an item only when its result is recorde
 | Local fold-0 frozen probe | 0.3426 |
 | Local fold-0 LoRA | 0.3519 (epoch 1; epoch 2 = 0.3407, early stop) |
 | Local artifact on disk | none in this checkout (`outputs/finetune/qwen35-9b/` is empty) |
+| Public scores | Version 1 TF-IDF **0.320** (keep selected). Version 3 **0.272** and Version 4 **0.279** ran the LoRA on the post-trained `Qwen3.5-9B` folder under fp16 autocast. |
 | Host GPU here | 2 × Tesla V100-SXM2-16GB (not the RTX PRO 4500 Blackwell from the notebook log) |
 | Base snapshot | `hf_cache/qwen3.5-9b-base` complete (19 GB) |
 | Data | `dataset/name-that-llm/{train.csv,test.csv,sample_submission.parquet}` present |
@@ -30,7 +31,7 @@ Note: this host is pre-Ampere (V100). `auto_tune` selects `dtype=fp32`, no AMP, 
 - [ ] Produce or locate `local-fold0` (adapter + `head.pt`). On this host use the local notebook with `NTL_SMOKE=0`, `NTL_FOLDS=0`, `NTL_EPOCHS=2`, `NTL_OUT=outputs/finetune/qwen35-9b`.
 - [ ] Reload in a fresh Hugging Face process (`NTL_UNSLOTH=0`, `NTL_RELOAD=1`). Record `RELOAD OK: max_abs_diff=...`.
 - [ ] Predict fold-0 validation from the reloaded bundle and confirm `val_ba ≈ 0.3519`.
-- [ ] Confirm which path the scored submit notebook uses for Qwen: adapter + `head.pt` (`infer_qwen_classifier`) vs TF-IDF fallback. Record the answer in the experiment log.
+- [x] Confirm which path the scored submit notebook uses for Qwen. Version 4 used the LoRA + `head.pt` on the post-trained `Qwen3.5-9B` folder (public 0.279). Version 1 was the TF-IDF fallback (0.320).
 - [ ] Save fold-0 predictions (id, gold, pred, 18 probabilities) as the reference file for all Stage 1 ablations.
 
 **Gate:** reloaded artifact reproduces 0.3519 ± 0.003 and predictions are saved. If not, fix export/reload before modelling.
@@ -104,6 +105,7 @@ Append one row per experiment. Keep `val_ba` and per-class recall; do not rely o
 |---|---|---|---|---:|---:|---:|---|
 | 2026-12-30 | baseline | frozen mean probe | — | 0 | — | 0.3426 | from local notebook output |
 | 2026-12-30 | baseline | LoRA r16, 2 ep, lr 1e-5 | — | 0 | 0.3426 | 0.3519 | epoch 2 = 0.3407, early stop; stale scaler |
+| 2026-12-30 | serve | Version 4 public | post-trained `Qwen3.5-9B` + fp16 autocast | — | — | 0.279 public | fold-0 `val_ba` 0.3519 did not transfer; Version 1 TF-IDF 0.320 stays selected |
 
 ---
 

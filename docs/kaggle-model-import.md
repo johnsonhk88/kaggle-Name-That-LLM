@@ -104,16 +104,22 @@ Upload the **unzipped folder**:
   import drops `head.pt` or the adapter files, use a Dataset instead.
 
 Attach both the public `Qwen/Qwen3.5-9B-Base` Model and `ntl-qwen35-9b-lora` to
-`src/name-that-llm-submit.ipynb`. The notebook searches `/kaggle/input` for
-`adapter/adapter_config.json` + a valid `head.pt`, and also supports a `.zip` fallback
-(extracted to `/kaggle/tmp/ntl_adapter`). Set `BASE_DIR_OVERRIDE` / `ADAPTER_DIR_OVERRIDE`
-in the setup cell if auto-discovery picks the wrong path.
+`src/name-that-llm-submit.ipynb` (and `src/name-that-llm-inference.ipynb` if that is the
+notebook you commit). The notebook searches `/kaggle/input` for a path containing `9b-base`
+plus `adapter/adapter_config.json` and a valid `head.pt`. A folder named `Qwen3.5-9B`
+without `base` is the post-trained checkpoint and raises; the 0.279 submission loaded that
+folder. A `.zip` adapter fallback extracts to `/kaggle/tmp/ntl_adapter`. Set
+`BASE_DIR_OVERRIDE` / `ADAPTER_DIR_OVERRIDE` in the setup cell only if auto-discovery
+misses a correctly named Base snapshot.
 
-The submit path runs the Qwen adapter on T4 x2 in fp16 with `device_map="auto"` (sharded
-across both T4s), mean-pooled hidden states, the exact prompt strings from `head.pt`, and
-`max_length=512`. It runs on the interactive 3-row `test.csv` too so loading can be smoke-tested.
-If the base/adapter are missing it falls back to TF-IDF; if they are attached but fail to load,
-it raises instead of silently submitting TF-IDF.
+The submit path runs the Qwen adapter on T4 x2 with fp16 weights and `device_map="auto"`
+(sharded across both T4s). The forward does **not** use fp16 autocast: Qwen3.5's Gated
+DeltaNet upcasts to float32, and autocast would cast those matmuls back to fp16 on T4.
+Mean-pooled hidden states, the exact prompt strings from `head.pt`, and `max_length=512`.
+A commit scores the artifact's GroupKFold split and refuses `submission.parquet` unless
+balanced accuracy is within 0.003 of `head.pt` `val_ba`. The hidden rerun skips that gate.
+If the base/adapter are missing it falls back to TF-IDF; if a post-trained checkpoint is
+attached, or the reload gate fails, it raises instead of writing a submission.
 
 Do not merge a full 9B checkpoint unless quantization is solved. Adapters are enough.
 Other planned artifacts: `ntl-kev-9b-ntl` — continued Kev adapter + calibrated `head.pt`;
