@@ -13,6 +13,10 @@ Five notebooks train the same recipe. They are **not** the scored submission. Do
 
 The training core is the same in every notebook. Only the install cell, paths, and GPU defaults differ.
 
+**Why the current fold-0 score is ~0.35 and how to improve it:** see
+`docs/finetune-performance-report.md` (analysis), `docs/score-improvement-plan.md` (staged plan),
+and `docs/next-actions.md` (working checklist and experiment log).
+
 ---
 
 ## 1. What the run does

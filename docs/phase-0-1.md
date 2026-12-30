@@ -2,6 +2,9 @@
 
 Submit code is **one notebook**: `src/name-that-llm-submit.ipynb`.
 
+Fine-tune status and next steps: `docs/finetune-performance-report.md`,
+`docs/score-improvement-plan.md`, `docs/next-actions.md`.
+
 ## In the notebook
 
 - [x] Exact 18 labels

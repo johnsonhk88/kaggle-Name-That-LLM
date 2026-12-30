@@ -35,6 +35,9 @@ src/runpod/                     RunPod fine-tuning notebook
 src/vastai/                     Vast.ai fine-tuning notebook
 src/sample/                     public reference notebooks (not our submit)
 docs/finetune.md                shared recipe, platform matrix, artifact contract
+docs/finetune-performance-report.md  why sample 0.68+ beats our 0.32 fine-tune
+docs/score-improvement-plan.md  staged plan to improve the score
+docs/next-actions.md            working checklist, experiment log, decision gates
 docs/kaggle-model-import.md     how to attach Qwen / Kev / d3-mini on Kaggle
 docs/phase-0-1.md               current status checklist
 docs/decision-models.md         decision models vs this task (Kev, d3; Drex as prior art)
