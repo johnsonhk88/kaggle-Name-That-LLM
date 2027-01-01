@@ -240,6 +240,16 @@ and no chat template.
 
 Colab, Kaggle, RunPod, and Vast.ai steps are in [`docs/finetune.md`](docs/finetune.md). The local path is below.
 
+Training logs to local SQLite with no password. The MLflow UI is separate and requires an admin login set in the shell, not in the repo. Run it with Bash, not `sh`:
+
+```bash
+export MLFLOW_AUTH_ADMIN_USERNAME=admin
+export MLFLOW_AUTH_ADMIN_PASSWORD='a long password'
+bash src/local/mlflow-ui.sh
+```
+
+Then open `http://127.0.0.1:5001` and log in with those two values. Replace the password before you start the server. Do not commit it. A local fold does not need these variables. Full notes are in [`docs/finetune.md`](docs/finetune.md).
+
 ### 9.1 Install the training environment
 
 `.venv` is for the TF-IDF submit notebook. The 9B stack goes in `.venv-9b`. From the repo root, skip `uv venv` if that directory already exists:

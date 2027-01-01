@@ -76,6 +76,27 @@ label names — under the run artifacts next to `confusion_matrix.png`. The data
 appear in the MLflow Datasets tab and link the run to its GroupKFold split. This is
 training-only; the submit notebook does not log to MLflow.
 
+Direct `sqlite://` logging has no HTTP auth. To view that store behind a password, set the
+admin login in the shell that starts the UI, then run the script with Bash. `sh` is dash on
+this machine and cannot parse the script. Do not put the password in the script, a notebook,
+or git. `.env` is already gitignored if you want the exports to persist.
+
+```bash
+export MLFLOW_AUTH_ADMIN_USERNAME=admin
+export MLFLOW_AUTH_ADMIN_PASSWORD='a long password'
+bash src/local/mlflow-ui.sh
+```
+
+Open `http://127.0.0.1:5001` and log in with those two values. The script refuses to start
+if the password is unset. MLflow 3.18 also needs `MLFLOW_FLASK_SERVER_SECRET_KEY` for CSRF.
+If it is unset, the script creates `mlflow-flask-secret` next to `mlflow.db` and does not
+print it.
+
+To log to a remote tracking server instead, set `FT.mlflow_uri` or `MLFLOW_TRACKING_URI`
+to an `http://` or `https://` URL and set `MLFLOW_TRACKING_USERNAME` and
+`MLFLOW_TRACKING_PASSWORD`. If either credential is missing, that run skips MLflow and
+does not print the password. A `sqlite://` URI ignores those variables.
+
 Per-epoch Trainer metrics are logged twice at each evaluation: against the training step
 (`state.global_step`) as `train_loss` (mean of that epoch's Trainer `loss` logs), `val_loss`
 (Trainer `eval_loss`), `val_ba` (Trainer `eval_balanced_accuracy`, the same value as the
