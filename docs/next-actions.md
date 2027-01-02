@@ -19,7 +19,7 @@ This file is the working checklist. Tick an item only when its result is recorde
 | Local artifact on disk | none in this checkout (`outputs/finetune/qwen35-9b/` is empty) |
 | Public scores | Version 1 TF-IDF **0.320** (keep selected). Version 3 **0.272** and Version 4 **0.279** ran the LoRA on the post-trained `Qwen3.5-9B` folder under fp16 autocast. |
 | Host GPU here | 2 × Tesla V100-SXM2-16GB (not the RTX PRO 4500 Blackwell from the notebook log) |
-| Base snapshot | `hf_cache/qwen3.5-9b-base` complete (19 GB) |
+| Base snapshot | `hf_cache/qwen3.5-9b-base` now points at `Model-download/Qwen3.5-9B-Base`. Until 2026-01-02 it pointed at the post-trained `Qwen3.5-9B`, so `local-fold0` (val_ba 0.3519) was not trained on Base. Do not serve that adapter on the real Base checkpoint. |
 | Data | `dataset/name-that-llm/{train.csv,test.csv,sample_submission.parquet}` present |
 
 Note: this host is pre-Ampere (V100). `auto_tune` selects `dtype=fp32`, no AMP, and model-parallel if 2 GPUs are used. Check the V100 CPU-staged device-copy workaround in `docs/finetune.md` if a 2-GPU run returns NaNs.
